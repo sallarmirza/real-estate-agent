@@ -9,54 +9,71 @@ from psycopg.rows import dict_row
 
 from memory.long_term_memory import _get_pool, mask_phone_numbers
 from app.settings import MESSENGER_PAGE_ACCESS_TOKEN, WHATSAPP_TOKEN, WHATSAPP_PHONE_NUMBER_ID
+from schema.api_schema import DashboardLeadOut, LeadPlatform
 
 router = APIRouter(prefix="/estate")
 
 
-def fetch_stats() -> dict:
+def fetch_stats(platform: LeadPlatform | None = None) -> dict:
     pool = _get_pool()
+    lead_platform_filter = " AND platform = %s" if platform else ""
+    activity_platform_filter = " WHERE platform = %s" if platform else ""
+    params = (platform.value,) * 5 if platform else ()
     with pool.connection() as conn:
         with conn.cursor(row_factory=dict_row) as cur:
-            cur.execute("""
+            cur.execute(f"""
                 SELECT
                     (SELECT COUNT(*)
                      FROM leads
                      WHERE NULLIF(TRIM(name), '') IS NOT NULL
-                       AND NULLIF(TRIM(phone), '') IS NOT NULL) AS total_leads,
-                    (SELECT COUNT(*) FROM user_activity) AS engaged_users,
+                       AND NULLIF(TRIM(phone), '') IS NOT NULL
+                       {lead_platform_filter}) AS total_leads,
+                    (SELECT COUNT(*) FROM user_activity
+                     {activity_platform_filter}) AS engaged_users,
                     (SELECT COUNT(*)
                      FROM leads
                      WHERE stage LIKE 'qualified%%'
                        AND NULLIF(TRIM(name), '') IS NOT NULL
-                       AND NULLIF(TRIM(phone), '') IS NOT NULL) AS qualified_leads,
+                       AND NULLIF(TRIM(phone), '') IS NOT NULL
+                       {lead_platform_filter}) AS qualified_leads,
                     (SELECT COUNT(*)
                      FROM leads
                      WHERE handoff_requested = TRUE
                        AND NULLIF(TRIM(name), '') IS NOT NULL
-                       AND NULLIF(TRIM(phone), '') IS NOT NULL) AS handoff_requested,
-                    (SELECT COALESCE(SUM(message_count), 0) FROM user_activity) AS total_messages
-            """)
+                       AND NULLIF(TRIM(phone), '') IS NOT NULL
+                       {lead_platform_filter}) AS handoff_requested,
+                    (SELECT COALESCE(SUM(message_count), 0) FROM user_activity
+                     {activity_platform_filter}) AS total_messages
+            """, params)
             row = cur.fetchone()
     return dict(row)
 
 
-def fetch_leads(limit: int = 20) -> list:
+def fetch_leads(limit: int = 20, platform: LeadPlatform | None = None) -> list:
     pool = _get_pool()
     with pool.connection() as conn:
         with conn.cursor(row_factory=dict_row) as cur:
+            filters = [
+                "NULLIF(TRIM(name), '') IS NOT NULL",
+                "NULLIF(TRIM(phone), '') IS NOT NULL",
+            ]
+            params = []
+            if platform is not None:
+                filters.append("platform = %s")
+                params.append(platform.value)
+            params.append(limit)
             cur.execute(
-                """
+                f"""
                 SELECT user_id, platform, name, phone,
                        property_type, city_or_area, budget_range,
                        preferred_call_time, stage, score, message_count,
                        handoff_requested, updated_at, summary
                 FROM leads
-                WHERE NULLIF(TRIM(name), '') IS NOT NULL
-                  AND NULLIF(TRIM(phone), '') IS NOT NULL
+                WHERE {" AND ".join(filters)}
                 ORDER BY updated_at DESC
                 LIMIT %s
                 """,
-                (limit,),
+                params,
             )
             rows = cur.fetchall()
 
@@ -71,11 +88,13 @@ def fetch_leads(limit: int = 20) -> list:
     return result
 
 
-def fetch_engagement() -> dict:
+def fetch_engagement(platform: LeadPlatform | None = None) -> dict:
     pool = _get_pool()
     with pool.connection() as conn:
         with conn.cursor(row_factory=dict_row) as cur:
-            cur.execute("""
+            platform_filter = "WHERE activity.platform = %s" if platform else ""
+            params = (platform.value,) if platform else ()
+            cur.execute(f"""
                 SELECT activity.user_id, activity.platform, activity.message_count,
                        (leads.stage LIKE 'qualified%%') AS is_qualified
                 FROM user_activity AS activity
@@ -84,8 +103,9 @@ def fetch_engagement() -> dict:
                  AND leads.platform = activity.platform
                  AND NULLIF(TRIM(leads.name), '') IS NOT NULL
                  AND NULLIF(TRIM(leads.phone), '') IS NOT NULL
+                {platform_filter}
                 ORDER BY activity.message_count DESC
-            """)
+            """, params)
             rows = cur.fetchall()
 
     if not rows:
@@ -129,14 +149,35 @@ def get_stats():
     return fetch_stats()
 
 
-@router.get("/leads")
-def get_leads(limit: int = Query(default=20, ge=1, le=200)):
-    return fetch_leads(limit)
+@router.get("/stats/{platform}")
+def get_platform_stats(platform: LeadPlatform):
+    return fetch_stats(platform)
+
+
+@router.get("/leads", response_model=list[DashboardLeadOut])
+def get_leads(
+    limit: int = Query(default=20, ge=1, le=200),
+    platform: LeadPlatform | None = None,
+):
+    return fetch_leads(limit, platform)
+
+
+@router.get("/leads/{platform}", response_model=list[DashboardLeadOut])
+def get_platform_leads(
+    platform: LeadPlatform,
+    limit: int = Query(default=20, ge=1, le=200),
+):
+    return fetch_leads(limit, platform)
 
 
 @router.get("/engagement")
 def get_engagement():
     return fetch_engagement()
+
+
+@router.get("/engagement/{platform}")
+def get_platform_engagement(platform: LeadPlatform):
+    return fetch_engagement(platform)
 
 
 @router.get("/page-info")

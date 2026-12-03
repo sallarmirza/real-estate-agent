@@ -13,6 +13,7 @@ from fastapi.encoders import jsonable_encoder
 from fastapi.responses import StreamingResponse
 from .dashboard_router import fetch_stats, fetch_leads, fetch_engagement
 from .dashboard_events import CHANNEL, REDIS_URL
+from schema.api_schema import LeadPlatform
 
 router = APIRouter(prefix="/estate")
 
@@ -22,22 +23,25 @@ KEEPALIVE_SECONDS = 15
 
 class DashboardHub:
     def __init__(self) -> None:
-        self.clients: set[asyncio.Queue] = set()
+        self.clients: dict[asyncio.Queue, LeadPlatform | None] = {}
         self.dirty: bool = False
 
-    def subscribe(self) -> asyncio.Queue:
+    def subscribe(self, platform: LeadPlatform | None) -> asyncio.Queue:
         q: asyncio.Queue = asyncio.Queue(maxsize=1)
-        self.clients.add(q)
+        self.clients[q] = platform
         return q
 
     def unsubscribe(self, q: asyncio.Queue) -> None:
-        self.clients.discard(q)
+        self.clients.pop(q, None)
 
     def mark_dirty(self) -> None:
         self.dirty = True
 
-    def push(self, payload: str) -> None:
-        for q in self.clients:
+    def push(self, payloads: dict[LeadPlatform | None, str]) -> None:
+        for q, platform in self.clients.items():
+            payload = payloads.get(platform)
+            if payload is None:
+                continue
             if q.full():
                 q.get_nowait()
             q.put_nowait(payload)
@@ -47,11 +51,11 @@ hub = DashboardHub()
 _tasks: list[asyncio.Task] = []
 
 
-def _build_payload() -> str:
+def _build_payload(platform: LeadPlatform | None = None) -> str:
     data = {
-        "stats": fetch_stats(),
-        "engagement": fetch_engagement(),
-        "leads": fetch_leads(limit=20),
+        "stats": fetch_stats(platform),
+        "engagement": fetch_engagement(platform),
+        "leads": fetch_leads(limit=20, platform=platform),
     }
     return json.dumps(jsonable_encoder(data))
 
@@ -82,12 +86,15 @@ async def _broadcast_loop() -> None:
             continue
         hub.dirty = False
         try:
-            payload = await run_in_threadpool(_build_payload)
+            platforms = set(hub.clients.values())
+            payloads = {}
+            for platform in platforms:
+                payloads[platform] = await run_in_threadpool(_build_payload, platform)
         except Exception as e:
             import logging
             logging.getLogger(__name__).warning("dashboard recompute failed - error=%s", e)
             continue
-        hub.push(payload)
+        hub.push(payloads)
 
 
 async def start_dashboard_stream() -> None:
@@ -103,13 +110,13 @@ async def stop_dashboard_stream() -> None:
 
 
 @router.get("/dashboard/stream")
-async def dashboard_stream(request: Request):
-    """SSE: pushes the full dashboard payload whenever any lead data changes."""
-    queue = hub.subscribe()
+async def dashboard_stream(request: Request, platform: LeadPlatform | None = None):
+    """SSE: pushes dashboard data, optionally scoped to a platform."""
+    queue = hub.subscribe(platform)
 
     async def event_gen():
         try:
-            payload = await run_in_threadpool(_build_payload)
+            payload = await run_in_threadpool(_build_payload, platform)
             yield f"data: {payload}\n\n"
             while True:
                 try:

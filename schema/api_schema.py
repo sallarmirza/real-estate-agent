@@ -1,9 +1,16 @@
 """Request/response models for the FastAPI HTTP layer (web chat widget + admin routes)."""
 
 from datetime import datetime
+from enum import Enum
 from typing import Optional
 
 from pydantic import BaseModel
+
+
+class LeadPlatform(str, Enum):
+    WEB = "web"
+    WHATSAPP = "whatsapp"
+    MESSENGER = "messenger"
 
 
 class ChatRequest(BaseModel):
@@ -38,5 +45,21 @@ class LeadOut(BaseModel):
     updated_at: datetime
 
 
+class DashboardLeadOut(BaseModel):
+    """Lead row returned by the live dashboard API."""
+    user_id: str
+    platform: LeadPlatform
+    name: Optional[str] = None
+    phone: Optional[str] = None
+    property_type: Optional[str] = None
+    city_or_area: Optional[str] = None
+    budget_range: Optional[str] = None
+    preferred_call_time: Optional[str] = None
+    stage: str
+    score: int
+    message_count: int
+    handoff_requested: bool
+    updated_at: datetime
+    summary: Optional[str] = None
 
 

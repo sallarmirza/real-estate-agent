@@ -165,6 +165,11 @@ uvicorn app.main:app --reload
 | GET    | `/widget`            | Serves the embeddable web chat widget           |
 | POST   | `/admin/reindex`     | Rebuild the vector database                     |
 | GET    | `/admin/leads`       | List captured leads (JSON, optional`?stage=`) |
+| GET    | `/estate/stats/{platform}` | Stats for `web`, `whatsapp`, or `messenger` |
+| GET    | `/estate/leads/{platform}` | Platform leads (optional `?limit=20`) |
+| GET    | `/estate/engagement/{platform}` | Platform engagement breakdown |
+| GET    | `/estate/dashboard/stream?platform=web` | Live stats, engagement, and leads for one platform |
+| GET    | `/estate/dashboard/stream` | Live combined dashboard data |
 | GET    | `/webhook/whatsapp`  | WhatsApp Cloud API verification                 |
 | POST   | `/webhook/whatsapp`  | Incoming WhatsApp messages                      |
 | GET    | `/webhook/messenger` | Facebook Messenger verification                 |
@@ -177,6 +182,37 @@ ngrok http 8000
 ```
 
 Copy the HTTPS URL it gives you (e.g., `https://abc123.ngrok-free.app`).
+
+### Frontend dashboard integration
+
+Use the platform-specific endpoints to load each dashboard view:
+
+```js
+const platform = "web"; // "whatsapp" or "messenger"
+const API_URL = "https://your-api-domain.com";
+
+const [stats, leads, engagement] = await Promise.all([
+  fetch(`${API_URL}/estate/stats/${platform}`).then((r) => r.json()),
+  fetch(`${API_URL}/estate/leads/${platform}?limit=20`).then((r) => r.json()),
+  fetch(`${API_URL}/estate/engagement/${platform}`).then((r) => r.json()),
+]);
+```
+
+For live updates, open an EventSource for the selected platform. Each message
+contains `{ stats, engagement, leads }` scoped to that platform:
+
+```js
+const stream = new EventSource(
+  `${API_URL}/estate/dashboard/stream?platform=${platform}`
+);
+stream.onmessage = (event) => {
+  const dashboard = JSON.parse(event.data);
+  // Update the stats cards, engagement chart, and leads table.
+};
+```
+
+These dashboard endpoints contain lead contact details. Keep them in an
+authorized internal dashboard; do not expose them to public website visitors.
 
 ---
 
