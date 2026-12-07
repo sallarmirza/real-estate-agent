@@ -158,6 +158,9 @@ python run_server.py
 uvicorn app.main:app --reload
 ```
 
+On graceful shutdown, the FastAPI lifespan stops the dashboard stream and
+closes the shared CRM and conversation-memory PostgreSQL pools.
+
 | Method | Endpoint               | Description                                     |
 | ------ | ---------------------- | ----------------------------------------------- |
 | GET    | `/`                  | Health check                                    |
