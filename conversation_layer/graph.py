@@ -24,12 +24,19 @@ Memory:
 import os
 import re
 
-from langchain_core.messages import HumanMessage, SystemMessage
+from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.graph import END, StateGraph
 from langgraph.prebuilt import ToolNode, tools_condition
 
 from conversation_layer.state import AgentState
-from conversation_layer.system_prompt import build_system_prompt
+from conversation_layer.system_prompt import (
+    build_system_prompt,
+    ensure_first_reply_introduction,
+    ensure_project_status_names,
+    ensure_verified_property_areas,
+    is_clear_off_topic_message,
+    off_topic_redirect,
+)
 from conversation_layer.tools import TOOLS
 from lead_intelligence.lead_scoring import classify_lead
 from memory.long_term_memory import (
@@ -50,9 +57,50 @@ _llm = ChatOpenAI(
 
 def call_model(state: AgentState) -> dict:
     """The 'agent' node: one LLM turn, grounded by a fresh system prompt."""
+    latest_user_message = next(
+        (
+            message for message in reversed(state["messages"])
+            if getattr(message, "type", None) == "human"
+        ),
+        None,
+    )
+    user_text = getattr(latest_user_message, "content", "")
+    if isinstance(user_text, str) and is_clear_off_topic_message(user_text):
+        answer = off_topic_redirect(user_text)
+        if answer is not None:
+            answer, intro_sent = ensure_first_reply_introduction(
+                answer,
+                state["messages"],
+                state.get("intro_sent", False),
+            )
+            return {
+                "messages": [AIMessage(content=answer)],
+                "intro_sent": intro_sent,
+            }
+
     system = SystemMessage(content=build_system_prompt(state))
     response = _llm.invoke([system] + state["messages"])
-    return {"messages": [response]}
+    if response.tool_calls:
+        return {"messages": [response]}
+
+    intro_sent = state.get("intro_sent", False)
+    if isinstance(response.content, str):
+        answer, intro_sent = ensure_first_reply_introduction(
+            response.content,
+            state["messages"],
+            intro_sent,
+        )
+        if isinstance(user_text, str):
+            answer = ensure_project_status_names(answer, user_text)
+            answer = ensure_verified_property_areas(
+                answer,
+                user_text,
+                state.get("property_type"),
+                state.get("city_or_area"),
+            )
+        response = response.model_copy(update={"content": answer})
+
+    return {"messages": [response], "intro_sent": intro_sent}
 
 
 def _build_graph():
@@ -77,57 +125,38 @@ def _build_graph():
 _compiled_graph = _build_graph()
 
 
-def _ensure_property_questions(answer: str, state: dict) -> str:
-    missing = []
-    lower_answer = answer.lower()
-
-    if not state.get("property_type"):
-        asked_property_type = (
-            any(term in lower_answer for term in (
-                "property type", "type of property", "residential", "commercial", "plot",
-            ))
-            and any(term in lower_answer for term in ("what", "which", "looking for", "interested"))
-        )
-        if not asked_property_type:
-            missing.append(
-                "What type of property are you looking for: residential, commercial, or a plot?"
-            )
-
-    if not state.get("city_or_area"):
-        asked_location = (
-            any(term in lower_answer for term in ("city", "area", "location", "where"))
-            and any(term in lower_answer for term in ("what", "which", "where", "prefer", "looking"))
-        )
-        if not asked_location:
-            missing.append("Which city or area do you prefer?")
-
-    if not missing:
-        return answer
-    return answer.rstrip() + "\n\n" + " ".join(missing)
-
-
 def _capture_pending_answers(message: str, pending_fields: list[str]) -> dict[str, str]:
     text = message.strip()
     lower_text = text.lower()
     captured = {}
-    if not text or "?" in text or any(
-        phrase in lower_text for phrase in ("how much", "what is", "tell me", "price", "payment")
+    if not text or "?" in text or "؟" in text or any(
+        phrase in lower_text
+        for phrase in (
+            "how much", "what is", "tell me", "price", "payment", "installment",
+            "kitna", "kitni", "qeemat", "kya hai", "ka rate",
+        )
     ):
         return captured
 
     property_type = None
     if "property_type" in pending_fields:
-        if any(term in lower_text for term in ("commercial", "office", "shop")):
+        if any(term in lower_text for term in ("commercial", "office", "shop", "dukan")):
             property_type = "commercial"
-        elif any(term in lower_text for term in ("plot", "land")):
+        elif any(term in lower_text for term in ("plot", "land", "zameen")):
             property_type = "plot"
-        elif any(term in lower_text for term in ("residential", "house", "home", "apartment", "flat")):
+        elif any(term in lower_text for term in (
+            "residential", "house", "home", "apartment", "flat", "ghar", "makaan",
+        )):
             property_type = "residential"
         if property_type:
             captured["property_type"] = property_type
 
     if "city_or_area" in pending_fields and not any(
-        term in lower_text for term in ("budget", "installment", "financing", "cash", "price")
+        term in lower_text
+        for term in (
+            "budget", "installment", "financing", "cash", "price", "payment",
+            "qeemat", "kitna", "kitni",
+        )
     ):
         location = text
         location = re.sub(
@@ -137,16 +166,16 @@ def _capture_pending_answers(message: str, pending_fields: list[str]) -> dict[st
             flags=re.IGNORECASE,
         )
         location = re.sub(r"^(?:my\s+)?(?:city|area|location)\s+(?:is|:)\s*", "", location, flags=re.IGNORECASE)
-        if property_type:
-            location = re.sub(
-                r"\b(?:commercial|office|shop|plot|land|residential|house|home|apartment|flat)\b",
-                "",
-                location,
-                flags=re.IGNORECASE,
-            )
+        location = re.sub(
+            r"\b(?:commercial|office|shop|dukan|plot|land|zameen|residential|house|home|apartment|flat|ghar|makaan|property)\b",
+            "",
+            location,
+            flags=re.IGNORECASE,
+        )
+        location = re.sub(r"\b(?:chahiye|chahta|chahti|mein|me|ma)\b", " ", location, flags=re.IGNORECASE)
         location = re.sub(r"^\s*(?:a|an|the)\s+", "", location, flags=re.IGNORECASE)
         location = re.sub(r"^\s*(?:in|at|near|around)\s+", "", location, flags=re.IGNORECASE)
-        location = location.strip(" ,.!?")
+        location = location.strip(" ,.!?").strip()
         if location and len(location) <= 100 and not any(
             term in location.lower()
             for term in ("i want", "please", "hello", "thanks", "yes", "no", "okay", "sure")
@@ -158,17 +187,31 @@ def _capture_pending_answers(message: str, pending_fields: list[str]) -> dict[st
 
 def _asked_property_fields(answer: str, state: dict) -> list[str]:
     lower_answer = answer.lower()
+    questions = " ".join(
+        re.split(r"[\n.!]+", question)[-1]
+        for question in re.findall(r"[^?؟]*[?؟]", lower_answer)
+    )
+    if not questions:
+        return []
+
     pending = []
     if not state.get("property_type") and (
-        any(term in lower_answer for term in (
-            "property type", "type of property", "residential", "commercial", "plot",
+        any(term in questions for term in (
+            "property type", "type of property", "type ki property",
+            "kis qisam", "residential", "commercial", "plot",
         ))
-        and any(term in lower_answer for term in ("what", "which", "looking for", "interested"))
+        and any(term in questions for term in (
+            "what", "which", "looking for", "interested", "kis", "konsi",
+            "kon si", "kya", "dhoondh", "talash", "chahte", "chahiye",
+        ))
     ):
         pending.append("property_type")
     if not state.get("city_or_area") and (
-        any(term in lower_answer for term in ("city", "area", "location", "where"))
-        and any(term in lower_answer for term in ("what", "which", "where", "prefer", "looking"))
+        any(term in questions for term in ("city", "area", "location", "where", "kahan"))
+        and any(term in questions for term in (
+            "what", "which", "where", "prefer", "looking", "kis", "konsi",
+            "kon si", "kahan", "pasand", "dhoondh", "talash", "chahte", "chahiye",
+        ))
     ):
         pending.append("city_or_area")
     return pending
@@ -213,6 +256,10 @@ def run_turn(message: str, platform: str, user_id: str) -> str:
             or lead.get("city_or_area")
             or saved_state.get("city_or_area")
         ),
+        "property_size": saved_state.get("property_size"),
+        "buying_selling_requirement": saved_state.get("buying_selling_requirement"),
+        "additional_requirements": saved_state.get("additional_requirements"),
+        "lead_notes": lead.get("notes") or saved_state.get("lead_notes"),
         "budget_range": lead.get("budget_range") or saved_state.get("budget_range"),
         "financing_method": lead.get("financing_method") or saved_state.get("financing_method"),
         "purchase_timeline": lead.get("purchase_timeline") or saved_state.get("purchase_timeline"),
@@ -227,6 +274,7 @@ def run_turn(message: str, platform: str, user_id: str) -> str:
         ),
         "handoff_reason": lead.get("handoff_reason") or saved_state.get("handoff_reason"),
         "pending_fields": remaining_pending_fields,
+        "intro_sent": bool(saved_state.get("intro_sent", False)),
     }
 
     result = _compiled_graph.invoke(input_state, config=config)
@@ -235,11 +283,10 @@ def run_turn(message: str, platform: str, user_id: str) -> str:
     answer = final_message.content
     if not isinstance(answer, str):
         answer = str(answer)
-    answer = _ensure_property_questions(answer, final_state)
     next_pending_fields = _asked_property_fields(answer, final_state)
     _compiled_graph.update_state(config, {"pending_fields": next_pending_fields})
 
-    if captured_fields and lead.get("name") and lead.get("phone"):
+    if captured_fields:
         lead_values = {
             "name": lead.get("name"),
             "phone": lead.get("phone"),
@@ -258,7 +305,10 @@ def run_turn(message: str, platform: str, user_id: str) -> str:
             platform=platform,
             stage=classification["stage"],
             score=classification["score"],
-            **captured_fields,
+            notes=final_state.get("lead_notes"),
+            property_type=captured_fields.get("property_type"),
+            city_or_area=captured_fields.get("city_or_area"),
+            conversation_messages=final_state.get("messages", []),
         )
     update_lead_summary(user_id, platform, final_state.get("messages", []))
     return answer

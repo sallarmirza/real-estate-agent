@@ -537,7 +537,7 @@
     <!-- messages -->
     <div class="gf-body" id="gfBody">
       <div class="gf-msg-row bot">
-        <div class="gf-bubble">👋 Welcome to <b>Tanveer Associates</b>!<br>How can we help you find your dream property?</div>
+        <div class="gf-bubble">👋 Hi, I'm Tanveer Associates' AI assistant.<br>How can I help you with properties today?</div>
         <div class="gf-timestamp" id="gfWelcomeTime"></div>
       </div>
 
@@ -613,11 +613,17 @@
   function openPanel(){
     panel.classList.add('is-open');
     launcher.classList.add('is-open');
+    if(window.parent !== window){
+      window.parent.postMessage({type:'leadhive-widget-state', open:true}, '*');
+    }
     setTimeout(()=>input.focus(), 250);
   }
   function closePanel(){
     panel.classList.remove('is-open');
     launcher.classList.remove('is-open');
+    if(window.parent !== window){
+      window.parent.postMessage({type:'leadhive-widget-state', open:false}, '*');
+    }
   }
   launcher.addEventListener('click', ()=>{
     panel.classList.contains('is-open') ? closePanel() : openPanel();

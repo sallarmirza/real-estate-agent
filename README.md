@@ -4,10 +4,10 @@ A production-ready **RAG + lead-management AI Assistant** for **Tanveer Associat
 
 ## Features
 
-- **RAG Pipeline** — Retrieves accurate company information from a ChromaDB vector store
+- **RAG Pipeline** — Combines ChromaDB semantic search with complete exact matching over the existing source records, retaining source metadata
 - **LangGraph Tool-Calling Agent** — an explicit `agent` ⟷ `tools` (`ToolNode`) loop that reasons and retrieves before answering, instead of a black-box prebuilt agent
 - **No Hallucination** — answers company questions only from the knowledge base
-- **Lead Qualification** — captures and stages leads (property type, budget, financing, call time) using the business's own qualification rules, per platform
+- **Lead Qualification** — saves genuine inquiries to the existing CRM as soon as relevant details are shared, then incrementally captures and stages contact and property requirements using the business's rules
 - **Persistent Memory** — every conversation is remembered across turns (PostgreSQL-backed), not just per-request
 - **REST API** — FastAPI backend serving all channels from one process
 - **Web Chat Widget** — lightweight embeddable HTML/JS chat window
@@ -163,6 +163,7 @@ uvicorn app.main:app --reload
 | GET    | `/`                  | Health check                                    |
 | POST   | `/chat`              | Send a message, get an AI reply (web widget)    |
 | GET    | `/widget`            | Serves the embeddable web chat widget           |
+| GET    | `/widget/embed.js`   | Loads the existing chat widget on another website |
 | POST   | `/admin/reindex`     | Rebuild the vector database                     |
 | GET    | `/admin/leads`       | List captured leads (JSON, optional`?stage=`) |
 | GET    | `/estate/stats/{platform}` | Stats for `web`, `whatsapp`, or `messenger` |
@@ -180,6 +181,16 @@ uvicorn app.main:app --reload
 ```bash
 ngrok http 8000
 ```
+
+To embed the existing chat widget on a website served from another origin,
+include the loader script from this backend:
+
+```html
+<script src="https://YOUR_API_HOST/widget/embed.js" defer></script>
+```
+
+The loader displays the existing `/widget/` interface in an iframe and resizes
+it when the chat opens or closes.
 
 Copy the HTTPS URL it gives you (e.g., `https://abc123.ngrok-free.app`).
 

@@ -24,16 +24,43 @@ from langgraph.prebuilt import InjectedState
 from langgraph.types import Command
 
 from knowledge_base.retriever import format_context, retrieve_documents
-from lead_intelligence.lead_scoring import classify_lead
+from lead_intelligence.lead_scoring import REQUIRED_CONTACT_FIELDS, classify_lead
 from memory.long_term_memory import mark_handoff, upsert_lead
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 
 
 def _looks_like_valid_phone(phone: str) -> bool:
-    """Loose check: at least 10 digits once punctuation/spaces are stripped."""
+    """Accept international numbers with 10 to 15 digits."""
     digits = re.sub(r"[^\d]", "", phone)
-    return len(digits) >= 10
+    return (
+        re.fullmatch(r"\+?[\d\s().-]+", phone.strip()) is not None
+        and 10 <= len(digits) <= 15
+    )
+
+
+def _merge_lead_notes(
+    existing: Optional[str],
+    notes: Optional[str],
+    property_size: Optional[str],
+    buying_selling_requirement: Optional[str],
+    additional_requirements: Optional[str],
+) -> Optional[str]:
+    """Keep non-schema qualification details in the existing CRM notes field."""
+    values = existing.splitlines() if existing and existing.strip() else []
+    for label, value in (
+        ("Property size", property_size),
+        ("Requirement", buying_selling_requirement),
+        ("Additional requirements", additional_requirements),
+        ("Notes", notes),
+    ):
+        if value and value.strip():
+            values = [
+                line for line in values
+                if not line.casefold().startswith(f"{label.casefold()}:")
+            ]
+            values.append(f"{label}: {value.strip()}")
+    return "\n".join(values) or None
 
 
 @tool
@@ -42,7 +69,15 @@ def search_knowledge_base(query: str) -> str:
     projects, pricing/payment plans, locations, amenities, company
     background, or any other company-related question. Always call this
     before answering a question about Tanveer Associates -- never answer
-    from memory.
+    from memory. When matching a property type to areas, search for both
+    the requested type and its locations; report only explicit matches.
+    Include the user's known city, area, property type, and budget in catalog
+    or alternative searches. Exact matching scans all source records, so use
+    every relevant result and retain its source/category metadata.
+    A broad residential query returns the complete verified residential
+    project facts, not only the highest-ranked search chunks. Status queries
+    such as ongoing, finishing, or delivered return the complete facts for
+    projects explicitly listed in that stage.
     """
     documents = retrieve_documents(query)
     return format_context(documents)
@@ -55,6 +90,9 @@ def save_lead_info(
     email: Optional[str] = None,
     property_type: Optional[str] = None,
     city_or_area: Optional[str] = None,
+    property_size: Optional[str] = None,
+    buying_selling_requirement: Optional[str] = None,
+    additional_requirements: Optional[str] = None,
     budget_range: Optional[str] = None,
     financing_method: Optional[str] = None,
     purchase_timeline: Optional[str] = None,
@@ -66,11 +104,15 @@ def save_lead_info(
 ) -> Command:
     """Save or update anything you've learned about this lead: contact
     details (name, phone, email), property interest (property_type,
-    city_or_area), qualification info (budget_range, financing_method,
+    city_or_area, property_size, buying_selling_requirement,
+    additional_requirements), qualification info (budget_range, financing_method,
     purchase_timeline), or scheduling (preferred_call_time,
-    site_visit_requested). Call this as soon as the user shares any of
-    these, even one field at a time -- it merges with what's already
-    known rather than overwriting it. On WhatsApp you do not need to ask
+    site_visit_requested). Call this as soon as the user shares any of these
+    during a genuine property inquiry, even before contact details are
+    complete. It creates or updates the single existing CRM row for this user
+    and merges with what's already known. Do not create a lead after a user
+    rejects all property help unless they explicitly opt in to future contact.
+    On WhatsApp you do not need to ask
     for a phone number; it is captured automatically from the sender. On
     Facebook Messenger and web chat you MUST ask for the phone number --
     it is never captured automatically on those platforms; never tell a
@@ -100,6 +142,13 @@ def save_lead_info(
         warnings.append(f"'{phone}' doesn't look like a valid phone number, so it wasn't saved.")
         phone = None
 
+    merged_property_size = property_size or state.get("property_size")
+    merged_requirement = (
+        buying_selling_requirement or state.get("buying_selling_requirement")
+    )
+    merged_additional_requirements = (
+        additional_requirements or state.get("additional_requirements")
+    )
     merged = {
         "name": name or state.get("user_name"),
         "phone": phone or state.get("user_phone"),
@@ -115,6 +164,13 @@ def save_lead_info(
             else state.get("site_visit_requested", False)
         ),
     }
+    merged_notes = _merge_lead_notes(
+        state.get("lead_notes"),
+        notes,
+        merged_property_size,
+        merged_requirement,
+        merged_additional_requirements,
+    )
 
     classification = classify_lead(
         platform=platform,
@@ -128,7 +184,6 @@ def save_lead_info(
     lead = upsert_lead(
         user_id=user_id,
         platform=platform,
-        notes=notes,
         stage=stage,
         score=score,
         message_count=sum(
@@ -136,18 +191,23 @@ def save_lead_info(
             if getattr(message, "type", None) == "human"
         ),
         site_visit_answered=site_visit_requested is not None,
+        notes=merged_notes,
+        conversation_messages=state.get("messages", []),
         **merged,
     )
 
+    missing_contact = [
+        field
+        for field in REQUIRED_CONTACT_FIELDS.get(platform, ["name", "phone"])
+        if not merged.get(field)
+    ]
     if lead is None:
-        status_line = "Contact information is incomplete. Lead not saved yet."
-        missing_contact = []
-        if not merged["name"]:
-            missing_contact.append("name")
-        if not merged["phone"]:
-            missing_contact.append("phone")
-        if missing_contact:
-            status_line += " Still missing: " + " and ".join(missing_contact) + "."
+        status_line = "The CRM did not confirm the lead save. Do not say it was created."
+    elif missing_contact:
+        status_line = (
+            "Property inquiry saved in the CRM. Contact information is still "
+            "needed: " + " and ".join(missing_contact) + "."
+        )
     else:
         status_line = f"Lead saved. stage={stage}, score={score}."
     if missing_fields:
@@ -164,6 +224,10 @@ def save_lead_info(
             "user_email": merged["email"],
             "property_type": merged["property_type"],
             "city_or_area": merged["city_or_area"],
+            "property_size": merged_property_size,
+            "buying_selling_requirement": merged_requirement,
+            "additional_requirements": merged_additional_requirements,
+            "lead_notes": merged_notes,
             "budget_range": merged["budget_range"],
             "financing_method": merged["financing_method"],
             "purchase_timeline": merged["purchase_timeline"],

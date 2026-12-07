@@ -103,9 +103,9 @@ CATEGORIZED_INFO: Dict[str, List[str]] = {
         "Proximity to Gloria Jeans adds daily convenience and a friendly social stop.",
         "Casablanca stands as a beacon of elegance with bright interiors, generous terraces, and expansive windows that frame valley and pine views.",
         "Residents enjoy a gated environment, attentive on site services, elevators, ample parking, a mosque, a mini park, and nearby essentials.",
-        "Studio, one, two, and three bedroom options offer an unparalleled living experience for families and investors.",
+        "Company records list conflicting apartment configurations for Casablanca; verify the current unit mix with a specialist before quoting it.",
         "Casablanca offers 40% downpayment and 60% installments payment plan.",
-        "Casablanca offers 1 and 2 Bedroom Apartments.",
+        "Company records list conflicting apartment configurations for Casablanca; verify the current unit mix with a specialist before quoting it.",
         "Breathe pine air, see wide terraces, feel calm rooms, and decide if this hillside home feels like yours.",
         "Wake to crisp pine air on Murree Expressway near Gloria Jeans, with secure hill view apartments, large terraces, easy access, and budget friendly plans.",
         "Casablanca amenities include: Kids Play Area, CCTV Cameras, Parking, Elevator, Mosque, and Mini Park.",
@@ -380,10 +380,7 @@ CATEGORIZED_INFO: Dict[str, List[str]] = {
         "Apollo Towers II offers 1 Bedroom Apartments.",
         "Apollo Towers II offers 2 Bedroom Apartments.",
         "Apollo Towers II offers 3 Bedroom Apartments.",
-        "Casablanca offers Studio Apartments.",
-        "Casablanca offers 1 Bedroom Apartments.",
-        "Casablanca offers 2 Bedroom Apartments.",
-        "Casablanca offers 3 Bedroom Apartments.",
+        "Company records list conflicting apartment configurations for Casablanca; verify the current unit mix with a specialist before quoting it.",
         "Various projects offer different apartment configurations to suit different family sizes and budgets.",
     ],
 
@@ -448,11 +445,11 @@ CATEGORIZED_INFO: Dict[str, List[str]] = {
         "Q: What payment plans are available? A: Projects typically offer 40% downpayment and 60% installment plans. Detailed plans are shared on request after verification.",
         "Q: Can I get a free consultation? A: Yes, free consultation is available through WhatsApp at +92 330 197 9311.",
         "Q: What apartment types are available in Apollo Towers II? A: 1, 2, and 3 bedroom apartments are available.",
-        "Q: What apartment types are available in Casablanca? A: Studio, 1, 2, and 3 bedroom apartments are available.",
+        "Q: What apartment types are available in Casablanca? A: Company records list conflicting configurations; verify the current unit mix with a specialist.",
         "Q: Where is Apollo Towers II located? A: Apollo Towers II is located in Faisal Town, Islamabad, near Fateh Jang Interchange, five minutes to Islamabad Airport.",
         "Q: Where is Casablanca located? A: Casablanca is located near Murree Expressway, in the hill station of Murree, Pakistan.",
         "Q: What amenities does Apollo Towers II offer? A: Swimming Pool, Kids Play Area, Gymnasium, BBQ Area, CCTV Cameras, Rooftop Garden, Power Backup, Lobby, Parking, Elevator, Mosque, and Reception.",
-        "Q: Are the projects NOC approved? A: Yes, all projects have their NOC (No Objection Certificate) approved from relevant authorities.",
+        "NOC status is project-specific; use only the NOC status explicitly listed for that project.",
         "Q: How can I download the project brochure? A: Brochures are available for download on individual project pages on the website.",
         "Q: What communities does Tanveer Associates operate in? A: Faisal Town Phase 1, Faisal Town Phase 2, and Faisal Hills.",
         "Q: Can I visit the site? A: Yes, you can contact Tanveer Associates to schedule a site visit.",
@@ -514,6 +511,45 @@ CATEGORIZED_INFO: Dict[str, List[str]] = {
     ],
 }
 
+# Include only property-type and area pairs explicitly supported by the facts above.
+PROPERTY_TYPE_AREAS: Dict[str, tuple[str, ...]] = {
+    "plot": ("Faisal Hills",),
+    "residential": ("E-11", "Faisal Town", "Murree Expressway", "Faisal Hills"),
+    "commercial": ("E-11",),
+}
+
+RESIDENTIAL_PROJECTS = (
+    "Eaden Heights",
+    "Serene Hills",
+    "Apollo Towers II",
+    "Casablanca",
+    "Apollo Towers I",
+    "Miusam Mall & Apartments",
+    "The Veranda Residence",
+    "Tanveer Homes",
+    "Prime Tower",
+    "Miusam Heights",
+    "Tanveer Villas",
+)
+
+PROJECTS_BY_STAGE = {
+    "ongoing": ("Eaden Heights", "Serene Hills"),
+    "finishing": ("Apollo Towers II", "Casablanca"),
+    "delivered": (
+        "Apollo Towers I",
+        "Miusam Mall & Apartments",
+        "The Veranda Residence",
+        "Tanveer Homes",
+        "Prime Tower",
+        "Royal Empire",
+        "Miusam Heights",
+        "Tower 45",
+        "Tanveer Villas",
+        "Saira Tower",
+        "Areej Tower",
+    ),
+}
+
 
 def get_company_documents() -> List[Document]:
     """Convert categorized company info into LangChain Documents with metadata."""
@@ -527,3 +563,53 @@ def get_company_documents() -> List[Document]:
                 )
             )
     return documents
+
+
+def get_residential_documents() -> List[Document]:
+    """Return all knowledge-base facts tied to verified residential projects."""
+    project_names = tuple(name.casefold() for name in RESIDENTIAL_PROJECTS)
+    residential_documents: List[Document] = []
+    seen_content = set()
+
+    for document in get_company_documents():
+        content = document.page_content.strip()
+        lowered_category = str(document.metadata.get("category", "")).casefold()
+        lowered_content = content.casefold()
+        if (
+            content
+            and content not in seen_content
+            and any(
+                name in lowered_content or name in lowered_category
+                for name in project_names
+            )
+        ):
+            residential_documents.append(document)
+            seen_content.add(content)
+
+    return residential_documents
+
+
+def get_project_stage_documents(stage: str) -> List[Document]:
+    """Return all knowledge-base facts tied to projects in the requested stage."""
+    project_names = tuple(
+        name.casefold() for name in PROJECTS_BY_STAGE.get(stage, ())
+    )
+    stage_documents: List[Document] = []
+    seen_content = set()
+
+    for document in get_company_documents():
+        content = document.page_content.strip()
+        lowered_category = str(document.metadata.get("category", "")).casefold()
+        lowered_content = content.casefold()
+        if (
+            content
+            and content not in seen_content
+            and any(
+                name in lowered_content or name in lowered_category
+                for name in project_names
+            )
+        ):
+            stage_documents.append(document)
+            seen_content.add(content)
+
+    return stage_documents

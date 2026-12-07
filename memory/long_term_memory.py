@@ -116,6 +116,14 @@ def _get_pool() -> ConnectionPool:
     return _pool
 
 
+def close_pool() -> None:
+    """Close the shared CRM pool during application shutdown."""
+    global _pool
+    if _pool is not None:
+        _pool.close()
+        _pool = None
+
+
 def get_lead(user_id: str, platform: str) -> Optional[dict]:
     """Fetch a stored lead record, or None if this person is brand new."""
     pool = _get_pool()
@@ -147,6 +155,7 @@ def upsert_lead(
     stage: Optional[str] = None,
     score: Optional[int] = None,
     message_count: Optional[int] = None,
+    conversation_messages: Optional[Sequence[object]] = None,
 ) -> Optional[dict]:
     """Create or update a lead record. Only overwrites fields that are provided.
 
@@ -155,12 +164,6 @@ def upsert_lead(
     """
     now = datetime.now(timezone.utc)
     pool = _get_pool()
-
-    existing = get_lead(user_id, platform) or {}
-    effective_name = name or existing.get("name")
-    effective_phone = phone or existing.get("phone")
-    if not (effective_name and effective_name.strip() and effective_phone and effective_phone.strip()):
-        return None
 
     with pool.connection() as conn:
         conn.execute(

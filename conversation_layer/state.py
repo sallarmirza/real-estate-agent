@@ -5,8 +5,8 @@ PostgresSaver checkpointer (memory/short_term_memory.py) persists this
 whole object between turns, keyed by thread_id -- that's what gives the
 agent memory without us re-sending history by hand.
 
-Field names mirror lead_intelligence/lead_schema.py (the CRM record) so
-mapping between "live conversation state" and "stored lead" stays 1:1.
+CRM fields mirror lead_intelligence/lead_schema.py. The extra conversational
+qualification fields are retained in the CRM's existing notes field.
 """
 
 from typing import Annotated, Optional
@@ -35,6 +35,10 @@ class AgentState(TypedDict):
     # Property qualification info (see lead_intelligence/lead_scoring.py).
     property_type: Optional[str]
     city_or_area: Optional[str]
+    property_size: Optional[str]
+    buying_selling_requirement: Optional[str]
+    additional_requirements: Optional[str]
+    lead_notes: Optional[str]
     budget_range: Optional[str]
     financing_method: Optional[str]
     purchase_timeline: Optional[str]
@@ -51,3 +55,6 @@ class AgentState(TypedDict):
 
     # Qualification fields requested in the previous assistant reply.
     pending_fields: list[str]
+
+    # Prevents repeating the company introduction after the first reply.
+    intro_sent: bool

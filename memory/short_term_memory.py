@@ -38,6 +38,15 @@ def get_checkpointer() -> PostgresSaver:
     return _checkpointer
 
 
+def close_checkpointer() -> None:
+    """Close the shared PostgreSQL pool during application shutdown."""
+    global _pool, _checkpointer
+    if _pool is not None:
+        _pool.close()
+        _pool = None
+        _checkpointer = None
+
+
 def build_thread_id(platform: str, user_id: str) -> str:
     """Build the LangGraph thread_id that scopes memory to one user on one channel.
 
