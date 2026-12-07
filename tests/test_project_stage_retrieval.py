@@ -55,6 +55,14 @@ class ProjectStageRetrievalTests(unittest.TestCase):
             answer,
         )
 
+    def test_specific_project_status_does_not_append_unasked_project(self):
+        answer = ensure_project_status_names(
+            "Yes, Eaden Heights is ongoing.",
+            "Is Eaden Heights ongoing?",
+        )
+
+        self.assertNotIn("Serene Hills", answer)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -3,9 +3,11 @@
 Shape (classic tool-calling loop, built explicitly with ToolNode instead
 of a prebuilt helper, so it's easy to see/extend):
 
-    START -> agent --(tool calls?)--> tools -> agent -> ... -> END
-                 \\--(no tool calls)-----------------------> END
+    START -> retrieve_context -> agent --(tool calls?)--> tools -> agent -> ... -> END
+                                  \\--(no tool calls)----------------------------> END
 
+- "retrieve_context": fetches matching RAG source records before each
+                      substantive user turn.
 - "agent"  : one ChatOpenAI call, bound to TOOLS, with a system prompt
              built fresh from current state (system_prompt.py).
 - "tools"  : LangGraph's ToolNode. Executes whichever tool(s) the model
@@ -39,6 +41,8 @@ from conversation_layer.system_prompt import (
 )
 from conversation_layer.tools import TOOLS
 from lead_intelligence.lead_scoring import classify_lead
+from knowledge_base.company_data import get_property_type_areas
+from knowledge_base.retriever import format_context, retrieve_documents
 from memory.long_term_memory import (
     get_lead,
     increment_message_count,
@@ -53,6 +57,41 @@ _llm = ChatOpenAI(
     model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
     temperature=float(os.getenv("OPENAI_TEMPERATURE", "0.2")),
 ).bind_tools(TOOLS, parallel_tool_calls=False)
+
+_NON_SEARCH_REPLIES = {
+    "hi", "hello", "hey", "yes", "yeah", "yep", "no", "no thanks",
+    "no thank you", "ok", "okay", "thanks", "thank you", "bye",
+}
+
+
+def retrieve_turn_context(state: AgentState) -> dict:
+    """Fetch RAG records before the model answers this user turn."""
+    latest_user_message = next(
+        (
+            message for message in reversed(state["messages"])
+            if getattr(message, "type", None) == "human"
+        ),
+        None,
+    )
+    user_text = getattr(latest_user_message, "content", "")
+    if not isinstance(user_text, str) or not user_text.strip():
+        return {"retrieval_context": ""}
+
+    normalized_text = user_text.casefold().strip().rstrip(".!?؟")
+    if (
+        normalized_text in _NON_SEARCH_REPLIES
+        or is_clear_off_topic_message(user_text)
+    ):
+        return {"retrieval_context": ""}
+
+    query_parts = [user_text.strip()]
+    for field in ("property_type", "city_or_area"):
+        value = state.get(field)
+        if value and str(value).casefold() not in user_text.casefold():
+            query_parts.append(str(value))
+
+    documents = retrieve_documents(" ".join(query_parts))
+    return {"retrieval_context": format_context(documents)}
 
 
 def call_model(state: AgentState) -> dict:
@@ -106,10 +145,12 @@ def call_model(state: AgentState) -> dict:
 def _build_graph():
     graph = StateGraph(AgentState)
 
+    graph.add_node("retrieve_context", retrieve_turn_context)
     graph.add_node("agent", call_model)
     graph.add_node("tools", ToolNode(TOOLS))
 
-    graph.set_entry_point("agent")
+    graph.set_entry_point("retrieve_context")
+    graph.add_edge("retrieve_context", "agent")
     graph.add_conditional_edges(
         "agent",
         tools_condition,
@@ -125,7 +166,11 @@ def _build_graph():
 _compiled_graph = _build_graph()
 
 
-def _capture_pending_answers(message: str, pending_fields: list[str]) -> dict[str, str]:
+def _capture_pending_answers(
+    message: str,
+    pending_fields: list[str],
+    conversation_state: dict | None = None,
+) -> dict[str, str]:
     text = message.strip()
     lower_text = text.lower()
     captured = {}
@@ -137,6 +182,35 @@ def _capture_pending_answers(message: str, pending_fields: list[str]) -> dict[st
         )
     ):
         return captured
+
+    normalized_reply = re.sub(r"[^\w\s]", "", lower_text).strip()
+    affirmative_replies = {
+        "yes", "yeah", "yep", "sure", "okay", "ok", "haan", "han", "jee", "ji",
+    }
+    if (
+        "city_or_area" in pending_fields
+        and normalized_reply in affirmative_replies
+        and conversation_state
+        and conversation_state.get("property_type")
+    ):
+        previous_assistant_reply = next(
+            (
+                message.content
+                for message in reversed(conversation_state.get("messages", []))
+                if getattr(message, "type", None) == "ai"
+                and isinstance(getattr(message, "content", None), str)
+            ),
+            "",
+        )
+        mentioned_areas = [
+            area
+            for area in get_property_type_areas(
+                conversation_state["property_type"]
+            )
+            if area.casefold() in previous_assistant_reply.casefold()
+        ]
+        if len(mentioned_areas) == 1:
+            captured["city_or_area"] = mentioned_areas[0]
 
     property_type = None
     if "property_type" in pending_fields:
@@ -195,6 +269,36 @@ def _asked_property_fields(answer: str, state: dict) -> list[str]:
         return []
 
     pending = []
+    offered_type_count = sum(
+        any(
+            term in lower_answer
+            for term in terms
+        )
+        for terms in (
+            ("residential", "house", "apartment", "flat"),
+            ("commercial", "office", "shop"),
+            ("plot", "plots of land", "land"),
+        )
+    )
+    asks_user_to_choose = any(
+        phrase in lower_answer
+        for phrase in (
+            "do any of these options",
+            "which of these options",
+            "which option",
+            "which one",
+            "choose one",
+            "in mein se",
+            "in me se",
+        )
+    )
+    if (
+        not state.get("property_type")
+        and offered_type_count > 1
+        and asks_user_to_choose
+    ):
+        pending.append("property_type")
+
     if not state.get("property_type") and (
         any(term in questions for term in (
             "property type", "type of property", "type ki property",
@@ -204,14 +308,28 @@ def _asked_property_fields(answer: str, state: dict) -> list[str]:
             "what", "which", "looking for", "interested", "kis", "konsi",
             "kon si", "kya", "dhoondh", "talash", "chahte", "chahiye",
         ))
+        and "property_type" not in pending
     ):
         pending.append("property_type")
-    if not state.get("city_or_area") and (
+    asks_area_question = (
         any(term in questions for term in ("city", "area", "location", "where", "kahan"))
         and any(term in questions for term in (
             "what", "which", "where", "prefer", "looking", "kis", "konsi",
             "kon si", "kahan", "pasand", "dhoondh", "talash", "chahte", "chahiye",
         ))
+    )
+    asks_to_consider_single_area = (
+        state.get("property_type")
+        and any(
+            area.casefold() in lower_answer
+            for area in get_property_type_areas(state["property_type"])
+        )
+        and "consider" in questions
+    )
+    if (
+        not state.get("city_or_area")
+        and (asks_area_question or asks_to_consider_single_area)
+        and "city_or_area" not in pending
     ):
         pending.append("city_or_area")
     return pending
@@ -224,8 +342,9 @@ def run_turn(message: str, platform: str, user_id: str) -> str:
     chat) calls. It:
       1. loads this person's known lead info from long-term memory,
       2. lets LangGraph replay short-term (conversation) memory automatically,
-      3. runs the agent -> tools -> agent loop until there's a final answer,
-      4. returns just the text reply.
+      3. retrieves matching knowledge-base records for the new user turn,
+      4. runs the agent -> tools -> agent loop until there's a final answer,
+      5. returns just the text reply.
     """
     thread_id = build_thread_id(platform, user_id)
     lead = get_lead(user_id, platform) or {}
@@ -233,7 +352,15 @@ def run_turn(message: str, platform: str, user_id: str) -> str:
     checkpoint = _compiled_graph.get_state(config)
     saved_state = checkpoint.values if checkpoint else {}
     pending_fields = saved_state.get("pending_fields", [])
-    captured_fields = _capture_pending_answers(message, pending_fields)
+    capture_state = dict(saved_state)
+    capture_state["property_type"] = (
+        lead.get("property_type") or saved_state.get("property_type")
+    )
+    captured_fields = _capture_pending_answers(
+        message,
+        pending_fields,
+        capture_state,
+    )
     remaining_pending_fields = [
         field for field in pending_fields if field not in captured_fields
     ]
@@ -258,8 +385,15 @@ def run_turn(message: str, platform: str, user_id: str) -> str:
         ),
         "property_size": saved_state.get("property_size"),
         "buying_selling_requirement": saved_state.get("buying_selling_requirement"),
+        "purchase_purpose": saved_state.get("purchase_purpose"),
+        "customer_priorities": saved_state.get("customer_priorities"),
+        "customer_concerns": saved_state.get("customer_concerns"),
+        "rejected_recommendations": saved_state.get("rejected_recommendations"),
         "additional_requirements": saved_state.get("additional_requirements"),
         "lead_notes": lead.get("notes") or saved_state.get("lead_notes"),
+        "contact_sharing_declined": bool(
+            saved_state.get("contact_sharing_declined", False)
+        ),
         "budget_range": lead.get("budget_range") or saved_state.get("budget_range"),
         "financing_method": lead.get("financing_method") or saved_state.get("financing_method"),
         "purchase_timeline": lead.get("purchase_timeline") or saved_state.get("purchase_timeline"),

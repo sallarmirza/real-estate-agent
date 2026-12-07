@@ -1,4 +1,5 @@
 import os
+import re
 import unittest
 from unittest.mock import patch
 
@@ -7,9 +8,14 @@ os.environ.setdefault("OPENAI_API_KEY", "unit-test-key")
 from langchain_core.documents import Document
 
 from knowledge_base import retriever
-from knowledge_base.company_data import get_company_documents
+from knowledge_base.company_data import (
+    get_company_documents,
+    get_project_stage_documents,
+    get_residential_documents,
+)
 from memory import long_term_memory
 from conversation_layer import tools
+from conversation_layer.system_prompt import build_system_prompt
 from conversation_layer.tools import _looks_like_valid_phone, _merge_lead_notes
 
 
@@ -21,6 +27,15 @@ class _EmptyVectorStore:
     def invoke(self, query):
         self.query = query
         return []
+
+
+class _SemanticVectorStore(_EmptyVectorStore):
+    def __init__(self, documents):
+        self.documents = documents
+
+    def invoke(self, query):
+        self.query = query
+        return self.documents
 
 
 class _FakeCursor:
@@ -78,6 +93,174 @@ class RagAndLeadCaptureTests(unittest.TestCase):
         )
         self.assertGreater(len(results), 1)
 
+    def test_singular_plot_search_finds_plural_plot_source_records(self):
+        source_matches = [
+            document
+            for document in get_company_documents()
+            if (
+                re.search(r"\bplots?\b", document.page_content, re.IGNORECASE)
+                and document.metadata.get("category") != "Lead Qualification Questions"
+            )
+        ]
+
+        with patch.object(retriever, "_store", _EmptyVectorStore()):
+            results = retriever.retrieve_documents("plot", top_k=1)
+
+        source_keys = {
+            (document.metadata["category"], document.metadata["index"])
+            for document in source_matches
+        }
+        result_keys = {
+            (document.metadata["category"], document.metadata["index"])
+            for document in results
+        }
+        self.assertTrue(source_keys)
+        self.assertEqual(source_keys, result_keys)
+        self.assertNotIn(
+            "Lead Qualification Questions",
+            {document.metadata.get("category") for document in results},
+        )
+
+    def test_exact_project_phrase_excludes_partial_name_collisions(self):
+        with patch.object(retriever, "_store", _EmptyVectorStore()):
+            results = retriever.retrieve_documents("Eaden Heights", top_k=1)
+
+        self.assertTrue(results)
+        self.assertTrue(
+            all(
+                "eaden heights"
+                in (document.page_content + str(document.metadata)).casefold()
+                for document in results
+            )
+        )
+
+    def test_area_and_property_query_uses_the_full_area_phrase(self):
+        with patch.object(retriever, "_store", _EmptyVectorStore()):
+            results = retriever.retrieve_documents(
+                "Faisal Hills plot locations",
+                top_k=1,
+            )
+
+        self.assertTrue(results)
+        self.assertTrue(
+            all(
+                "faisal hills"
+                in (document.page_content + str(document.metadata)).casefold()
+                for document in results
+            )
+        )
+
+    def test_location_phrase_does_not_match_a_similar_area_name(self):
+        with patch.object(retriever, "_store", _EmptyVectorStore()):
+            results = retriever.retrieve_documents("Faisal Town plot", top_k=1)
+
+        self.assertTrue(results)
+        self.assertTrue(
+            all(
+                "faisal town"
+                in (document.page_content + str(document.metadata)).casefold()
+                for document in results
+            )
+        )
+
+    def test_residential_lookup_scopes_to_named_project_when_provided(self):
+        with patch.object(retriever, "_store", _EmptyVectorStore()):
+            results = retriever.retrieve_documents(
+                "residential Eaden Heights",
+                top_k=1,
+            )
+
+        self.assertTrue(results)
+        self.assertTrue(
+            all(
+                "eaden heights"
+                in (document.page_content + str(document.metadata)).casefold()
+                for document in results
+            )
+        )
+
+    def test_status_lookup_scopes_to_named_project_when_provided(self):
+        with patch.object(retriever, "_store", _EmptyVectorStore()):
+            results = retriever.retrieve_documents(
+                "Is Eaden Heights ongoing?",
+                top_k=1,
+            )
+
+        self.assertTrue(results)
+        self.assertTrue(
+            all(
+                "eaden heights"
+                in (document.page_content + str(document.metadata)).casefold()
+                for document in results
+            )
+        )
+
+    def test_area_city_query_keeps_records_with_the_specific_area_identifier(self):
+        source_matches = [
+            document
+            for document in get_company_documents()
+            if re.search(
+                r"(?<!\w)e-11(?:/\d+)?(?!\w)",
+                document.page_content + " " + str(document.metadata),
+                re.IGNORECASE,
+            )
+        ]
+
+        with patch.object(retriever, "_store", _EmptyVectorStore()):
+            results = retriever.retrieve_documents("E-11 Islamabad", top_k=1)
+
+        source_keys = {
+            (document.metadata["category"], document.metadata["index"])
+            for document in source_matches
+        }
+        result_keys = {
+            (document.metadata["category"], document.metadata["index"])
+            for document in results
+        }
+        self.assertTrue(source_keys)
+        self.assertTrue(source_keys <= result_keys)
+
+    def test_broad_residential_query_returns_complete_source_directory(self):
+        source_documents = get_residential_documents()
+
+        with patch.object(retriever, "_store", _EmptyVectorStore()):
+            results = retriever.retrieve_documents("residential properties", top_k=1)
+
+        source_keys = {
+            (document.metadata["category"], document.metadata["index"])
+            for document in source_documents
+        }
+        result_keys = {
+            (document.metadata["category"], document.metadata["index"])
+            for document in results
+        }
+        self.assertTrue(source_keys)
+        self.assertEqual(source_keys, result_keys)
+
+    def test_stage_query_applies_location_filter_to_stage_records(self):
+        source_matches = [
+            document
+            for document in get_project_stage_documents("ongoing")
+            if "islamabad" in document.page_content.casefold()
+        ]
+
+        with patch.object(retriever, "_store", _EmptyVectorStore()):
+            results = retriever.retrieve_documents(
+                "ongoing projects in Islamabad",
+                top_k=1,
+            )
+
+        source_keys = {
+            (document.metadata["category"], document.metadata["index"])
+            for document in source_matches
+        }
+        result_keys = {
+            (document.metadata["category"], document.metadata["index"])
+            for document in results
+        }
+        self.assertTrue(source_keys)
+        self.assertEqual(source_keys, result_keys)
+
     def test_context_retains_source_metadata(self):
         context = retriever.format_context([
             Document(
@@ -94,6 +277,20 @@ class RagAndLeadCaptureTests(unittest.TestCase):
         self.assertIn("category=Project Locations", context)
         self.assertIn("index=3", context)
         self.assertIn("Verified project detail.", context)
+
+    def test_semantic_search_remains_a_fallback_when_no_exact_source_matches(self):
+        semantic_document = Document(
+            page_content="A matching semantic result.",
+            metadata={"source": "indexed_document"},
+        )
+        store = _SemanticVectorStore([semantic_document])
+
+        with patch.object(retriever, "_store", store):
+            results = retriever.retrieve_documents("unindexed phrase", top_k=2)
+
+        self.assertEqual(results, [semantic_document])
+        self.assertEqual(store.query, "unindexed phrase")
+        self.assertEqual(store.search_kwargs, {"k": 2})
 
     def test_partial_inquiry_is_upserted_before_contact_is_collected(self):
         connection = _FakeConnection()
@@ -194,6 +391,101 @@ class RagAndLeadCaptureTests(unittest.TestCase):
                     state=state,
                     tool_call_id="tool-call",
                 )
+
+    def test_contact_refusal_is_saved_without_reprompting_for_contact_or_callback(self):
+        state = {
+            "user_id": "web-session",
+            "platform": "web",
+            "messages": [],
+        }
+        saved_lead = {"user_id": "web-session", "platform": "web"}
+
+        with patch.object(tools, "upsert_lead", return_value=saved_lead) as save:
+            command = tools.save_lead_info.func(
+                contact_sharing_declined=True,
+                state=state,
+                tool_call_id="tool-call",
+            )
+
+        status = command.update["messages"][0].content
+        self.assertIn("declined contact sharing", status)
+        self.assertNotIn("name and phone", status)
+        self.assertNotIn("preferred_call_time", status)
+        self.assertIn("Contact sharing: declined", save.call_args.kwargs["notes"])
+        self.assertTrue(command.update["contact_sharing_declined"])
+
+    def test_later_contact_details_clear_contact_refusal(self):
+        state = {
+            "user_id": "web-session",
+            "platform": "web",
+            "messages": [],
+            "contact_sharing_declined": True,
+            "lead_notes": "Contact sharing: declined",
+        }
+
+        with patch.object(
+            tools, "upsert_lead", return_value={"user_id": "web-session"}
+        ) as save:
+            command = tools.save_lead_info.func(
+                name="Ali",
+                phone="+92 300 1234567",
+                state=state,
+                tool_call_id="tool-call",
+            )
+
+        self.assertFalse(command.update["contact_sharing_declined"])
+        self.assertNotIn("Contact sharing: declined", save.call_args.kwargs["notes"] or "")
+
+    def test_rejected_recommendations_accumulate_across_turns(self):
+        state = {
+            "user_id": "web-session",
+            "platform": "web",
+            "messages": [],
+            "rejected_recommendations": "Project A: too expensive",
+        }
+
+        with patch.object(
+            tools, "upsert_lead", return_value={"user_id": "web-session"}
+        ) as save:
+            command = tools.save_lead_info.func(
+                rejected_recommendations="Project B: wrong location",
+                state=state,
+                tool_call_id="tool-call",
+            )
+
+        expected = "Project A: too expensive | Project B: wrong location"
+        self.assertEqual(command.update["rejected_recommendations"], expected)
+        self.assertIn(expected, save.call_args.kwargs["notes"])
+
+    def test_consultant_prompt_carries_preferences_and_respects_contact_refusal(self):
+        prompt = build_system_prompt({
+            "platform": "web",
+            "messages": [],
+            "purchase_purpose": "family residence",
+            "customer_priorities": "near a school",
+            "customer_concerns": "budget",
+            "rejected_recommendations": "Project A",
+            "contact_sharing_declined": True,
+            "retrieval_context": "[source=company_knowledge_base] Verified detail.",
+        })
+
+        self.assertIn("purchase purpose: family residence", prompt)
+        self.assertIn("customer priorities: near a school", prompt)
+        self.assertIn("customer concerns: budget", prompt)
+        self.assertIn("rejected recommendations: Project A", prompt)
+        self.assertIn("declined to share contact details", prompt)
+        self.assertIn("Verified detail.", prompt)
+        self.assertNotIn("Required lead details still missing, in order: name, phone", prompt)
+
+    def test_bare_no_to_generic_offer_can_lead_to_optional_specialist_call(self):
+        prompt = build_system_prompt({"platform": "web", "messages": []})
+
+        self.assertIn(
+            "it is not by itself a rejection of property help or future contact",
+            prompt,
+        )
+        self.assertIn("offer once to request a specialist call", prompt)
+        self.assertIn("Then use escalate_to_human", prompt)
 
 
 if __name__ == "__main__":

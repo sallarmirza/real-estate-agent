@@ -37,8 +37,13 @@ class AgentState(TypedDict):
     city_or_area: Optional[str]
     property_size: Optional[str]
     buying_selling_requirement: Optional[str]
+    purchase_purpose: Optional[str]
+    customer_priorities: Optional[str]
+    customer_concerns: Optional[str]
+    rejected_recommendations: Optional[str]
     additional_requirements: Optional[str]
     lead_notes: Optional[str]
+    contact_sharing_declined: bool
     budget_range: Optional[str]
     financing_method: Optional[str]
     purchase_timeline: Optional[str]
@@ -55,6 +60,8 @@ class AgentState(TypedDict):
 
     # Qualification fields requested in the previous assistant reply.
     pending_fields: list[str]
+    # Source records retrieved for the current user turn.
+    retrieval_context: Optional[str]
 
     # Prevents repeating the company introduction after the first reply.
     intro_sent: bool

@@ -45,12 +45,21 @@ def _merge_lead_notes(
     property_size: Optional[str],
     buying_selling_requirement: Optional[str],
     additional_requirements: Optional[str],
+    purchase_purpose: Optional[str] = None,
+    customer_priorities: Optional[str] = None,
+    customer_concerns: Optional[str] = None,
+    rejected_recommendations: Optional[str] = None,
+    contact_sharing_declined: Optional[bool] = None,
 ) -> Optional[str]:
     """Keep non-schema qualification details in the existing CRM notes field."""
     values = existing.splitlines() if existing and existing.strip() else []
     for label, value in (
         ("Property size", property_size),
         ("Requirement", buying_selling_requirement),
+        ("Purchase purpose", purchase_purpose),
+        ("Priorities", customer_priorities),
+        ("Concerns", customer_concerns),
+        ("Rejected recommendations", rejected_recommendations),
         ("Additional requirements", additional_requirements),
         ("Notes", notes),
     ):
@@ -60,17 +69,45 @@ def _merge_lead_notes(
                 if not line.casefold().startswith(f"{label.casefold()}:")
             ]
             values.append(f"{label}: {value.strip()}")
+    if contact_sharing_declined is not None:
+        values = [
+            line for line in values
+            if not line.casefold().startswith("contact sharing:")
+        ]
+        if contact_sharing_declined:
+            values.append("Contact sharing: declined")
     return "\n".join(values) or None
+
+
+def _merge_context_values(
+    existing: Optional[str],
+    updated: Optional[str],
+) -> Optional[str]:
+    """Retain distinct preference and objection details across turns."""
+    if not updated or not updated.strip():
+        return existing
+    if not existing or not existing.strip():
+        return updated.strip()
+    existing_values = [value.strip() for value in existing.split(" | ")]
+    merged_values = list(existing_values)
+    known_values = {value.casefold() for value in existing_values}
+    for value in updated.split(" | "):
+        value = value.strip()
+        if value and value.casefold() not in known_values:
+            merged_values.append(value)
+            known_values.add(value.casefold())
+    return " | ".join(merged_values)
 
 
 @tool
 def search_knowledge_base(query: str) -> str:
     """Search Tanveer Associates' knowledge base for information about
     projects, pricing/payment plans, locations, amenities, company
-    background, or any other company-related question. Always call this
-    before answering a question about Tanveer Associates -- never answer
-    from memory. When matching a property type to areas, search for both
-    the requested type and its locations; report only explicit matches.
+    background, or any other company-related question. Current-turn RAG
+    records are provided automatically; call this tool when that context is
+    empty, incomplete, or needs a more focused lookup. Never answer from
+    memory. When matching a property type to areas, search for both the
+    requested type and its locations; report only explicit matches.
     Include the user's known city, area, property type, and budget in catalog
     or alternative searches. Exact matching scans all source records, so use
     every relevant result and retain its source/category metadata.
@@ -92,7 +129,12 @@ def save_lead_info(
     city_or_area: Optional[str] = None,
     property_size: Optional[str] = None,
     buying_selling_requirement: Optional[str] = None,
+    purchase_purpose: Optional[str] = None,
+    customer_priorities: Optional[str] = None,
+    customer_concerns: Optional[str] = None,
+    rejected_recommendations: Optional[str] = None,
     additional_requirements: Optional[str] = None,
+    contact_sharing_declined: Optional[bool] = None,
     budget_range: Optional[str] = None,
     financing_method: Optional[str] = None,
     purchase_timeline: Optional[str] = None,
@@ -105,13 +147,16 @@ def save_lead_info(
     """Save or update anything you've learned about this lead: contact
     details (name, phone, email), property interest (property_type,
     city_or_area, property_size, buying_selling_requirement,
-    additional_requirements), qualification info (budget_range, financing_method,
-    purchase_timeline), or scheduling (preferred_call_time,
-    site_visit_requested). Call this as soon as the user shares any of these
-    during a genuine property inquiry, even before contact details are
-    complete. It creates or updates the single existing CRM row for this user
-    and merges with what's already known. Do not create a lead after a user
-    rejects all property help unless they explicitly opt in to future contact.
+    purchase_purpose, customer_priorities, customer_concerns,
+    rejected_recommendations, additional_requirements), qualification info
+    (budget_range, financing_method, purchase_timeline), scheduling
+    (preferred_call_time, site_visit_requested), or the user's explicit
+    refusal to share contact details. Call this as soon as the user shares
+    relevant information during a genuine property inquiry, even before
+    contact details are complete. It creates or updates the single existing
+    CRM row for this user and merges with what's already known. Do not create
+    a lead after a user rejects all property help unless they explicitly opt
+    in to future contact.
     On WhatsApp you do not need to ask
     for a phone number; it is captured automatically from the sender. On
     Facebook Messenger and web chat you MUST ask for the phone number --
@@ -146,8 +191,27 @@ def save_lead_info(
     merged_requirement = (
         buying_selling_requirement or state.get("buying_selling_requirement")
     )
+    merged_purpose = purchase_purpose or state.get("purchase_purpose")
+    merged_priorities = _merge_context_values(
+        state.get("customer_priorities"), customer_priorities
+    )
+    merged_concerns = _merge_context_values(
+        state.get("customer_concerns"), customer_concerns
+    )
+    merged_rejected_recommendations = _merge_context_values(
+        state.get("rejected_recommendations"), rejected_recommendations
+    )
     merged_additional_requirements = (
         additional_requirements or state.get("additional_requirements")
+    )
+    merged_contact_declined = (
+        contact_sharing_declined
+        if contact_sharing_declined is not None
+        else (
+            False
+            if name or phone or email
+            else state.get("contact_sharing_declined", False)
+        )
     )
     merged = {
         "name": name or state.get("user_name"),
@@ -170,6 +234,11 @@ def save_lead_info(
         merged_property_size,
         merged_requirement,
         merged_additional_requirements,
+        purchase_purpose=merged_purpose,
+        customer_priorities=merged_priorities,
+        customer_concerns=merged_concerns,
+        rejected_recommendations=merged_rejected_recommendations,
+        contact_sharing_declined=merged_contact_declined,
     )
 
     classification = classify_lead(
@@ -177,9 +246,14 @@ def save_lead_info(
         message_count=len(state.get("messages", [])),
         **merged,
     )
-    stage, score, missing_fields = (
-        classification["stage"], classification["score"], classification["missing_fields"]
-    )
+    stage, score = classification["stage"], classification["score"]
+    missing_fields = classification["missing_fields"]
+    if merged_contact_declined:
+        missing_fields = [
+            field for field in missing_fields
+            if field not in REQUIRED_CONTACT_FIELDS.get(platform, ["name", "phone"])
+            and field != "preferred_call_time"
+        ]
 
     lead = upsert_lead(
         user_id=user_id,
@@ -203,6 +277,11 @@ def save_lead_info(
     ]
     if lead is None:
         status_line = "The CRM did not confirm the lead save. Do not say it was created."
+    elif merged_contact_declined:
+        status_line = (
+            "Property inquiry saved in the CRM. The user declined contact sharing; "
+            "continue helping without asking for contact details again."
+        )
     elif missing_contact:
         status_line = (
             "Property inquiry saved in the CRM. Contact information is still "
@@ -213,7 +292,16 @@ def save_lead_info(
     if missing_fields:
         status_line += f" Still missing (ask for this next, only what's listed): {', '.join(missing_fields)}."
     else:
-        status_line += " All qualification info is complete -- confirm the call time/site visit with the user."
+        if merged_contact_declined:
+            status_line += (
+                " Contact sharing was declined; do not ask for call time or "
+                "site visit. Continue helping without follow-up requests."
+            )
+        else:
+            status_line += (
+                " All qualification info is complete -- confirm the call "
+                "time/site visit with the user."
+            )
     if warnings:
         status_line += " " + " ".join(warnings)
 
@@ -226,8 +314,13 @@ def save_lead_info(
             "city_or_area": merged["city_or_area"],
             "property_size": merged_property_size,
             "buying_selling_requirement": merged_requirement,
+            "purchase_purpose": merged_purpose,
+            "customer_priorities": merged_priorities,
+            "customer_concerns": merged_concerns,
+            "rejected_recommendations": merged_rejected_recommendations,
             "additional_requirements": merged_additional_requirements,
             "lead_notes": merged_notes,
+            "contact_sharing_declined": merged_contact_declined,
             "budget_range": merged["budget_range"],
             "financing_method": merged["financing_method"],
             "purchase_timeline": merged["purchase_timeline"],

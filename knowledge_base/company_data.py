@@ -4,6 +4,7 @@ Contains all company information organized by category.
 Each entry becomes a LangChain Document with category metadata.
 """
 
+import re
 from typing import Dict, List
 
 from langchain_core.documents import Document
@@ -563,6 +564,37 @@ def get_company_documents() -> List[Document]:
                 )
             )
     return documents
+
+
+def get_property_type_areas(property_type: str) -> tuple[str, ...]:
+    """Find area names explicitly linked to a plot type in source records."""
+    normalized_type = property_type.casefold()
+    if not re.search(r"\b(?:plots?|land)\b", normalized_type):
+        return PROPERTY_TYPE_AREAS.get(normalized_type, ())
+
+    community_areas = [
+        category.split(" - ", 1)[1].strip()
+        for category in CATEGORIZED_INFO
+        if category.casefold().startswith("communities - ")
+    ]
+    plot_records = [
+        document
+        for document in get_company_documents()
+        if re.search(r"\bplots?\b|\bland\b", document.page_content, re.IGNORECASE)
+    ]
+
+    verified_areas = []
+    for area in community_areas:
+        if any(
+            re.search(
+                r"(?<!\w)" + re.escape(area) + r"(?!\w)",
+                document.page_content + " " + str(document.metadata.get("category", "")),
+                re.IGNORECASE,
+            )
+            for document in plot_records
+        ):
+            verified_areas.append(area)
+    return tuple(dict.fromkeys(verified_areas))
 
 
 def get_residential_documents() -> List[Document]:
