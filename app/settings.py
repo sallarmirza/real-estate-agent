@@ -14,7 +14,8 @@ OPENAI_API_KEY = os.getenv("OPENAI_API_KEY")
 if not OPENAI_API_KEY:
     sys.exit("ERROR: OPENAI_API_KEY is missing. Add it to your .env file before starting the app.")
 
-OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-4o-mini")
+OPENAI_MODEL = os.getenv("OPENAI_MODEL", "gpt-5")
+OPENAI_REASONING_EFFORT = os.getenv("OPENAI_REASONING_EFFORT", "low")
 
 # PostgreSQL -- used for both short-term (conversation) and long-term
 # (leads/CRM) memory. See memory/short_term_memory.py and

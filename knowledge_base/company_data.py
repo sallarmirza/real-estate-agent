@@ -482,14 +482,14 @@ CATEGORIZED_INFO: Dict[str, List[str]] = {
     "Lead Qualification Questions": [
         # Conversation flow guidance
         "Step 1: Answer the client's property question in 2-4 sentences using the knowledge base.",
-        "Step 2: Ask the budget or financing question before pushing toward a call.",
-        "Step 3: Ask only for missing details like name, phone, or email depending on the platform.",
-        "Step 4: Ask for a convenient time for a specialist to call or for a site visit.",
+        "Step 2: Ask about budget or financing only when it is relevant to an active buying or selling inquiry.",
+        "Step 3: Request name and channel-appropriate contact details only after the client agrees to specialist follow-up.",
+        "Step 4: Ask for a convenient call time only after the client accepts a callback; offer a site visit only when relevant.",
 
         # Contact questions (platform-dependent)
         "On WhatsApp, ask the user for their name only. Do NOT ask for phone number or email on WhatsApp as phone is auto-captured from sender ID.",
-        "On Facebook Messenger, ask the user for their name and phone number.",
-        "On Web Chat, ask the user for their name, phone number, and email. Email is optional.",
+        "On Facebook Messenger, request the user's name and phone only after they opt in to specialist follow-up.",
+        "On Web Chat, request the user's name and phone only after they opt in to specialist follow-up; email is optional.",
 
         # Property & Qualification Questions
         "Q: What type of property are you looking for — residential, commercial, or a plot? This helps route the lead to the right specialist team.",
@@ -499,7 +499,7 @@ CATEGORIZED_INFO: Dict[str, List[str]] = {
         "Q: Are you looking to buy immediately or within a few months? This helps prioritize hot leads vs nurture leads.",
 
         # Site visit and call time
-        "After collecting lead info, ask: What is a convenient time for our specialist to call you?",
+        "After the user accepts a callback, ask: What is a convenient time for our specialist to call you?",
         "If the user says anytime, reply: We will reach you at the earliest.",
         "You can also ask: Would you like to schedule a site visit?",
 
@@ -508,6 +508,7 @@ CATEGORIZED_INFO: Dict[str, List[str]] = {
         "Lead status 'qualified_ready_for_call': Budget confirmed, name, phone, and preferred call time all collected.",
         "Lead status 'qualified_missing_call_time': Budget confirmed, name and phone collected, but no call time yet.",
         "Lead status 'ready_for_call_missing_contact_details': Budget confirmed, but missing name or phone.",
+        "Lead status 'qualified': Budget confirmed; no callback has been requested.",
         "Lead status 'not_interested': Property interest expressed, but budget or financing is unknown.",
     ],
 }

@@ -429,6 +429,70 @@ def ensure_verified_property_areas(
     return answer
 
 
+def _is_active_property_inquiry(state: AgentState) -> bool:
+    latest_user_message = next(
+        (
+            message for message in reversed(state.get("messages", []))
+            if getattr(message, "type", None) == "human"
+        ),
+        None,
+    )
+    content = getattr(latest_user_message, "content", "")
+    if not isinstance(content, str):
+        return False
+
+    normalized = re.sub(r"[^\w\s]", "", content.casefold()).strip()
+    if normalized in {
+        "hi", "hello", "hey", "salam", "assalamualaikum",
+        "thanks", "thank you", "ok", "okay", "no", "no thanks",
+    } or any(
+        phrase in normalized
+        for phrase in ("just exploring", "only exploring", "sirf dekh", "abhi dekh")
+    ):
+        return False
+
+    if (
+        state.get("buying_selling_requirement")
+        or state.get("callback_requested")
+        or state.get("pending_fields")
+    ):
+        return True
+
+    explicit_transaction = re.search(
+        r"\b(?:buy|buying|purchase|purchasing|invest|investing|sell|selling)\b",
+        normalized,
+    )
+    if explicit_transaction:
+        return not any(
+            phrase in normalized
+            for phrase in ("don't want to buy", "do not want to buy", "not buying")
+        )
+
+    property_terms = {
+        "property", "properties", "plot", "plots", "house", "home",
+        "apartment", "flat", "villa", "ghar", "makan", "makaan",
+    }
+    if (
+        property_terms.intersection(normalized.split())
+        and any(
+            phrase in normalized
+            for phrase in ("want", "need", "looking for", "chahiye", "chahta", "chahti")
+        )
+    ):
+        return True
+
+    return bool(
+        state.get("property_type")
+        and any(
+            phrase in normalized
+            for phrase in (
+                "other option", "another option", "cheaper", "sasti", "sasta",
+                "don't like", "too expensive", "koi aur", "doosra", "dusra",
+            )
+        )
+    )
+
+
 BASE_PROMPT = """You are the official AI assistant of Tanveer Associates, a real estate
 developer and construction firm based in Islamabad, Pakistan.
 
@@ -611,9 +675,10 @@ Handling a declined suggestion:
   "no" alone.
 
 Lead qualification flow (natural, one question at a time):
-1. Qualify only when the user shows interest in buying, investing, or
-   learning about a Tanveer Associates property. A greeting or unrelated
-   question is not permission to start an intake form.
+1. Qualify only when the user shows genuine interest in buying, selling,
+   investing, or getting help with their own property search. A greeting or
+   general company/property-information question is not permission to start
+   an intake form. If the user is just exploring, answer without pushing.
 2. For a property inquiry, answer what they asked first. If a qualification
    detail is needed to recommend a suitable option, ask only the next missing
    detail (property type or preferred area), not both at once.
@@ -655,14 +720,15 @@ Lead qualification flow (natural, one question at a time):
 6. Ask for contact details only when a specialist follow-up would help and the
    user is open to it. Explain briefly that a name and channel-appropriate
    contact number let the team provide verified details or arrange a visit.
-   If they accept a specialist call, save their opt-in and known inquiry
-   details first, then flag the CRM inquiry for human follow-up.
+   If they accept a specialist call, save callback_requested=true and their
+   known inquiry details, then flag the CRM inquiry for human follow-up.
    If the user declines, save contact_sharing_declined=true, do not ask again,
    and continue helping. If they later choose to share contact details, save
    them and clear the refusal state. Do not make contact sharing a condition
    for answering property questions.
-7. When the user wants a callback or visit, ask for a convenient specialist
-   call time. Ask about a site visit when it fits the conversation.
+7. Ask for a convenient specialist call time only after the user accepts a
+   callback. Ask about a site visit only when it fits the conversation and
+   the user is interested.
 8. If the user says "anytime" for a call time, save preferred_call_time as
    "anytime" and say a specialist will reach out at the earliest opportunity.
 
@@ -678,14 +744,12 @@ Conversation boundaries:
   repeat this introduction later.
 
 Contact info rules (platform-dependent -- do not ask for more than needed):
-- Ask for the user's full name.
-- Request contact details only when a specialist follow-up would be useful and
-  the user is open to it. Never repeat a request the user has declined.
-- On WhatsApp: ask for the user's name only. Never ask for their phone
-  number -- it is captured automatically from their WhatsApp number.
-- On Facebook Messenger: ask for name and phone number.
-- On web chat: ask for name and phone number; email is optional, only
-  ask for it if the conversation naturally allows.
+- Request contact details only after the user agrees to specialist follow-up.
+  Never repeat a request the user has declined.
+- For an opted-in WhatsApp callback, ask for the user's name only. Never ask
+  for their phone number -- it is captured automatically from their number.
+- For an opted-in Messenger or web callback, ask for name and phone number;
+  email is optional.
 
 Handoff rules:
 - If the user asks for a human agent, wants to negotiate price, is upset,
@@ -736,6 +800,8 @@ def build_system_prompt(state: AgentState) -> str:
         known_bits.append(f"timeline: {state['purchase_timeline']}")
     if state.get("preferred_call_time"):
         known_bits.append(f"preferred call time: {state['preferred_call_time']}")
+    if state.get("callback_requested"):
+        known_bits.append("specialist callback accepted")
 
     context_lines = [f"\nCurrent channel: {state.get('platform', 'web')}."]
     context_lines.append(
@@ -785,27 +851,40 @@ def build_system_prompt(state: AgentState) -> str:
     else:
         context_lines.append("Nothing captured yet for this lead.")
 
+    active_inquiry = _is_active_property_inquiry(state)
     qualification_missing_fields = []
-    if not state.get("property_type"):
-        qualification_missing_fields.append("property_type (residential, commercial, or plot)")
-    if not state.get("city_or_area"):
-        qualification_missing_fields.append("city_or_area")
-    if not state.get("purchase_purpose"):
-        qualification_missing_fields.append("purchase_purpose (residence or investment)")
-    if not state.get("budget_range"):
-        qualification_missing_fields.append("budget_range")
-    if not state.get("financing_method"):
-        qualification_missing_fields.append("financing_method")
-    if not state.get("buying_selling_requirement"):
-        qualification_missing_fields.append("buying_selling_requirement")
+    if active_inquiry:
+        if not state.get("property_type"):
+            qualification_missing_fields.append(
+                "property_type (residential, commercial, or plot)"
+            )
+        if not state.get("city_or_area"):
+            qualification_missing_fields.append("city_or_area")
+        if not state.get("buying_selling_requirement"):
+            qualification_missing_fields.append("buying_selling_requirement")
+        if (
+            (state.get("buying_selling_requirement") or "").casefold()
+            not in {"sell", "selling"}
+            and not state.get("purchase_purpose")
+        ):
+            qualification_missing_fields.append(
+                "purchase_purpose (residence or investment)"
+            )
+        if not state.get("budget_range"):
+            qualification_missing_fields.append("budget_range")
+        if not state.get("financing_method"):
+            qualification_missing_fields.append("financing_method")
 
-    required_contact_fields = REQUIRED_CONTACT_FIELDS.get(
-        state.get("platform", "web"), ["name", "phone"]
+    required_contact_fields = (
+        REQUIRED_CONTACT_FIELDS.get(state.get("platform", "web"), ["name", "phone"])
+        if state.get("callback_requested")
+        else []
     )
-    missing_contact_fields = []
-    for field in required_contact_fields:
-        if not state.get(f"user_{field}"):
-            missing_contact_fields.append(field)
+    missing_contact_fields = [
+        field
+        for field in required_contact_fields
+        if not state.get(f"user_{field}")
+    ]
     if state.get("contact_sharing_declined"):
         missing_contact_fields = []
         context_lines.append(
@@ -813,10 +892,17 @@ def build_system_prompt(state: AgentState) -> str:
             "name, phone, or email again, and do not make contact sharing a "
             "condition of help. Continue answering and recommending from RAG."
         )
+    elif state.get("callback_requested"):
+        context_lines.append(
+            "The user explicitly accepted specialist follow-up. Ask only for "
+            "the missing platform-appropriate contact details and call time."
+        )
 
     missing_lead_fields = qualification_missing_fields + missing_contact_fields
     if (
-        not qualification_missing_fields
+        active_inquiry
+        and state.get("callback_requested")
+        and not qualification_missing_fields
         and not missing_contact_fields
         and not state.get("contact_sharing_declined")
         and not state.get("preferred_call_time")
@@ -825,15 +911,19 @@ def build_system_prompt(state: AgentState) -> str:
 
     if missing_lead_fields:
         context_lines.append(
-            "Required lead details still missing, in order: "
+            "Relevant inquiry details still missing, in order: "
             + ", ".join(missing_lead_fields)
             + ". During an active property inquiry, ask only the next missing "
             "detail and save details as the user shares them. Do not ask a "
-            "generic 'anything else?' or end the chat while required details "
-            "remain, unless the user clearly rejects all property help or has "
-            "declined contact details."
+            "generic 'anything else?' or end an active buying/selling inquiry "
+            "while relevant details remain. Contact details and callback time "
+            "are required only after the user opts in to specialist follow-up."
         )
-    if state.get("property_type") and not state.get("city_or_area"):
+    if (
+        active_inquiry
+        and state.get("property_type")
+        and not state.get("city_or_area")
+    ):
         verified_areas = get_property_type_areas(state["property_type"])
         context_lines.append(
             "The user has specified property type "
@@ -848,7 +938,7 @@ def build_system_prompt(state: AgentState) -> str:
             "areas from current inventory; do not claim availability."
         )
     pending_fields = state.get("pending_fields", [])
-    if pending_fields:
+    if pending_fields and active_inquiry:
         context_lines.append(
             "The previous reply requested these fields: "
             + ", ".join(pending_fields)

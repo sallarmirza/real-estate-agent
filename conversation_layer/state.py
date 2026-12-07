@@ -44,6 +44,7 @@ class AgentState(TypedDict):
     additional_requirements: Optional[str]
     lead_notes: Optional[str]
     contact_sharing_declined: bool
+    callback_requested: bool
     budget_range: Optional[str]
     financing_method: Optional[str]
     purchase_timeline: Optional[str]

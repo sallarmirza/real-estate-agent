@@ -25,6 +25,8 @@ Memory:
 
 import os
 import re
+import math
+import logging
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage
 from langgraph.graph import END, StateGraph
@@ -38,11 +40,20 @@ from conversation_layer.system_prompt import (
     ensure_verified_property_areas,
     is_clear_off_topic_message,
     off_topic_redirect,
+    _response_language_from_content,
 )
-from conversation_layer.tools import TOOLS
+from conversation_layer.tools import (
+    TOOLS,
+    _contextual_retrieval_request,
+    _merge_lead_notes,
+)
 from lead_intelligence.lead_scoring import classify_lead
 from knowledge_base.company_data import get_property_type_areas
-from knowledge_base.retriever import format_context, retrieve_documents
+from knowledge_base.retriever import (
+    _analyze_query,
+    format_context,
+    retrieve_documents,
+)
 from memory.long_term_memory import (
     get_lead,
     increment_message_count,
@@ -53,9 +64,11 @@ from memory.short_term_memory import build_thread_id, get_checkpointer
 
 from langchain_openai import ChatOpenAI
 
+logger = logging.getLogger(__name__)
+
 _llm = ChatOpenAI(
-    model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
-    temperature=float(os.getenv("OPENAI_TEMPERATURE", "0.2")),
+    model=os.getenv("OPENAI_MODEL", "gpt-5"),
+    reasoning_effort=os.getenv("OPENAI_REASONING_EFFORT", "low"),
 ).bind_tools(TOOLS, parallel_tool_calls=False)
 
 _NON_SEARCH_REPLIES = {
@@ -84,13 +97,18 @@ def retrieve_turn_context(state: AgentState) -> dict:
     ):
         return {"retrieval_context": ""}
 
-    query_parts = [user_text.strip()]
-    for field in ("property_type", "city_or_area"):
-        value = state.get(field)
-        if value and str(value).casefold() not in user_text.casefold():
-            query_parts.append(str(value))
-
-    documents = retrieve_documents(" ".join(query_parts))
+    query, excluded_projects, excluded_areas = _contextual_retrieval_request(
+        user_text,
+        state,
+    )
+    if excluded_projects or excluded_areas:
+        documents = retrieve_documents(
+            query,
+            exclude_projects=excluded_projects,
+            exclude_areas=excluded_areas,
+        )
+    else:
+        documents = retrieve_documents(query)
     return {"retrieval_context": format_context(documents)}
 
 
@@ -259,6 +277,116 @@ def _capture_pending_answers(
     return captured
 
 
+def _capture_explicit_preferences(message: str) -> dict[str, str]:
+    """Extract only source-recognized filters and explicit preference phrases."""
+    analysis = _analyze_query(message)
+    captured: dict[str, str] = {}
+    if len(analysis.property_types) == 1:
+        captured["property_type"] = analysis.property_types[0]
+
+    locations = list(analysis.areas)
+    locations.extend(
+        city for city in analysis.cities
+        if city.casefold() not in {area.casefold() for area in locations}
+    )
+    if locations:
+        captured["city_or_area"] = ", ".join(locations)
+
+    if analysis.budget_range:
+        lower, upper = analysis.budget_range
+        if lower == 0:
+            budget = f"up to PKR {upper:,.0f}"
+        elif math.isinf(upper):
+            budget = f"at least PKR {lower:,.0f}"
+        elif lower == upper:
+            budget = f"PKR {lower:,.0f}"
+        else:
+            budget = f"PKR {lower:,.0f} to PKR {upper:,.0f}"
+        captured["budget_range"] = budget
+
+    if analysis.sizes:
+        captured["property_size"] = ", ".join(
+            f"{amount:g} {unit}"
+            for amount, unit in analysis.sizes
+        )
+
+    normalized = analysis.normalized_query
+    if "installment" in normalized or "qist" in normalized:
+        captured["financing_method"] = "installment plan"
+    elif re.search(r"\bbank financing\b|\bfinance(?:d|ing)?\b", normalized):
+        captured["financing_method"] = "bank financing"
+    elif re.search(r"\bcash\b|\bnaqad\b", normalized):
+        captured["financing_method"] = "cash"
+
+    if re.search(r"\binvest(?:ment|ing)?\b|\bsarmaya kari\b", normalized):
+        captured["purchase_purpose"] = "investment"
+    elif any(term in normalized.split() for term in ("family", "residence")):
+        captured["purchase_purpose"] = "family residence"
+
+    if re.search(r"\b(?:buy|buying|purchase|purchasing)\b", normalized):
+        captured["buying_selling_requirement"] = "buying"
+    elif re.search(r"\b(?:sell|selling|sale)\b|\bbechna\b", normalized):
+        captured["buying_selling_requirement"] = "selling"
+
+    return captured
+
+
+def _has_explicit_lead_intent(message: str) -> bool:
+    analysis = _analyze_query(message)
+    normalized = analysis.normalized_query
+    if re.search(
+        r"\b(?:don't want to buy|do not want to buy|not buying|"
+        r"not interested in buying|not interested in purchasing)\b",
+        normalized,
+    ):
+        return False
+    if re.search(
+        r"\b(?:buy|buying|purchase|purchasing|invest|investing|investment|"
+        r"sell|selling)\b",
+        normalized,
+    ):
+        return True
+    return bool(
+        analysis.property_types
+        and any(
+            marker in normalized
+            for marker in ("chahiye", "want", "need", "looking for")
+        )
+        and not re.search(r"\b(?:rent|rental|renting)\b", normalized)
+    )
+
+
+def _save_tool_called(messages: list) -> bool:
+    return any(
+        call.get("name") == "save_lead_info"
+        for message in messages
+        for call in getattr(message, "tool_calls", [])
+    )
+
+
+def _append_crm_failure_notice(answer: str, user_message: str) -> str:
+    language = _response_language_from_content(user_message)
+    if language == "Roman Urdu in Latin script":
+        notice = (
+            "System issue ki wajah se main aapki inquiry CRM mein save confirm "
+            "nahi kar saka. Main aapke sawalon mein madad jari rakh sakta hoon; "
+            "specialist follow-up chahiye ho to baad mein dobara koshish karein."
+        )
+    elif language == "Urdu in Urdu script":
+        notice = (
+            "سسٹم کی خرابی کے باعث آپ کی انکوائری CRM میں محفوظ ہونے کی تصدیق "
+            "نہیں ہو سکی۔ میں آپ کے سوالات میں مدد جاری رکھ سکتا ہوں؛ "
+            "اسپیشلسٹ سے رابطہ چاہیں تو بعد میں دوبارہ کوشش کریں۔"
+        )
+    else:
+        notice = (
+            "I couldn't confirm saving your inquiry to our CRM because of a "
+            "system issue. I can still answer your questions; please try again "
+            "later if you want specialist follow-up."
+        )
+    return f"{answer.rstrip()}\n\n{notice}".strip()
+
+
 def _asked_property_fields(answer: str, state: dict) -> list[str]:
     lower_answer = answer.lower()
     questions = " ".join(
@@ -352,15 +480,18 @@ def run_turn(message: str, platform: str, user_id: str) -> str:
     checkpoint = _compiled_graph.get_state(config)
     saved_state = checkpoint.values if checkpoint else {}
     pending_fields = saved_state.get("pending_fields", [])
+    previous_message_count = len(saved_state.get("messages", []))
     capture_state = dict(saved_state)
     capture_state["property_type"] = (
         lead.get("property_type") or saved_state.get("property_type")
     )
-    captured_fields = _capture_pending_answers(
+    explicit_fields = _capture_explicit_preferences(message)
+    pending_answers = _capture_pending_answers(
         message,
         pending_fields,
         capture_state,
     )
+    captured_fields = {**explicit_fields, **pending_answers}
     remaining_pending_fields = [
         field for field in pending_fields if field not in captured_fields
     ]
@@ -383,9 +514,18 @@ def run_turn(message: str, platform: str, user_id: str) -> str:
             or lead.get("city_or_area")
             or saved_state.get("city_or_area")
         ),
-        "property_size": saved_state.get("property_size"),
-        "buying_selling_requirement": saved_state.get("buying_selling_requirement"),
-        "purchase_purpose": saved_state.get("purchase_purpose"),
+        "property_size": (
+            captured_fields.get("property_size")
+            or saved_state.get("property_size")
+        ),
+        "buying_selling_requirement": (
+            captured_fields.get("buying_selling_requirement")
+            or saved_state.get("buying_selling_requirement")
+        ),
+        "purchase_purpose": (
+            captured_fields.get("purchase_purpose")
+            or saved_state.get("purchase_purpose")
+        ),
         "customer_priorities": saved_state.get("customer_priorities"),
         "customer_concerns": saved_state.get("customer_concerns"),
         "rejected_recommendations": saved_state.get("rejected_recommendations"),
@@ -394,8 +534,17 @@ def run_turn(message: str, platform: str, user_id: str) -> str:
         "contact_sharing_declined": bool(
             saved_state.get("contact_sharing_declined", False)
         ),
-        "budget_range": lead.get("budget_range") or saved_state.get("budget_range"),
-        "financing_method": lead.get("financing_method") or saved_state.get("financing_method"),
+        "callback_requested": bool(saved_state.get("callback_requested", False)),
+        "budget_range": (
+            captured_fields.get("budget_range")
+            or lead.get("budget_range")
+            or saved_state.get("budget_range")
+        ),
+        "financing_method": (
+            captured_fields.get("financing_method")
+            or lead.get("financing_method")
+            or saved_state.get("financing_method")
+        ),
         "purchase_timeline": lead.get("purchase_timeline") or saved_state.get("purchase_timeline"),
         "preferred_call_time": lead.get("preferred_call_time") or saved_state.get("preferred_call_time"),
         "site_visit_requested": bool(
@@ -420,29 +569,81 @@ def run_turn(message: str, platform: str, user_id: str) -> str:
     next_pending_fields = _asked_property_fields(answer, final_state)
     _compiled_graph.update_state(config, {"pending_fields": next_pending_fields})
 
-    if captured_fields:
+    turn_messages = final_state.get("messages", [])[previous_message_count:]
+    if (
+        (captured_fields and pending_fields)
+        or _has_explicit_lead_intent(message)
+    ) and not _save_tool_called(turn_messages):
         lead_values = {
             "name": lead.get("name"),
             "phone": lead.get("phone"),
             "email": lead.get("email"),
             "property_type": final_state.get("property_type"),
             "city_or_area": final_state.get("city_or_area"),
+            "buying_selling_requirement": final_state.get(
+                "buying_selling_requirement"
+            ),
+            "purchase_purpose": final_state.get("purchase_purpose"),
             "budget_range": final_state.get("budget_range"),
             "financing_method": final_state.get("financing_method"),
             "purchase_timeline": final_state.get("purchase_timeline"),
             "preferred_call_time": final_state.get("preferred_call_time"),
             "site_visit_requested": final_state.get("site_visit_requested", False),
+            "callback_requested": final_state.get("callback_requested", False),
+            "message_count": sum(
+                getattr(item, "type", None) == "human"
+                for item in final_state.get("messages", [])
+            ),
         }
         classification = classify_lead(platform=platform, **lead_values)
-        upsert_lead(
-            user_id=user_id,
-            platform=platform,
-            stage=classification["stage"],
-            score=classification["score"],
-            notes=final_state.get("lead_notes"),
-            property_type=captured_fields.get("property_type"),
-            city_or_area=captured_fields.get("city_or_area"),
-            conversation_messages=final_state.get("messages", []),
+        notes = _merge_lead_notes(
+            final_state.get("lead_notes"),
+            None,
+            final_state.get("property_size"),
+            final_state.get("buying_selling_requirement"),
+            final_state.get("additional_requirements"),
+            purchase_purpose=final_state.get("purchase_purpose"),
+            customer_priorities=final_state.get("customer_priorities"),
+            customer_concerns=final_state.get("customer_concerns"),
+            rejected_recommendations=final_state.get("rejected_recommendations"),
+            contact_sharing_declined=final_state.get("contact_sharing_declined"),
         )
+        try:
+            saved_lead = upsert_lead(
+                user_id=user_id,
+                platform=platform,
+                stage=classification["stage"],
+                score=classification["score"],
+                notes=notes,
+                conversation_messages=final_state.get("messages", []),
+                **{
+                    key: value
+                    for key, value in lead_values.items()
+                    if key not in {
+                        "buying_selling_requirement",
+                        "callback_requested",
+                        "message_count",
+                        "purchase_purpose",
+                    }
+                },
+            )
+            if saved_lead is None:
+                logger.error(
+                    "CRM inquiry save not confirmed for platform=%s",
+                    platform,
+                )
+                answer = _append_crm_failure_notice(answer, message)
+            else:
+                logger.info(
+                    "CRM inquiry save confirmed for platform=%s stage=%s",
+                    platform,
+                    classification["stage"],
+                )
+        except Exception:
+            logger.exception(
+                "CRM inquiry save failed for platform=%s",
+                platform,
+            )
+            answer = _append_crm_failure_notice(answer, message)
     update_lead_summary(user_id, platform, final_state.get("messages", []))
     return answer
