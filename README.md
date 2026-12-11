@@ -1,21 +1,29 @@
-# NourDoc AI Assistant
+# Tashfeen Immigration Solutions Assistant
 
-A source-grounded support and sales assistant for NourDoc. The service uses
-FastAPI, LangGraph, LangChain, ChromaDB and PostgreSQL, and can serve the web
-chat, WhatsApp and Facebook Messenger channels.
+A source-grounded immigration information and inquiry assistant for Tashfeen
+Immigration Solutions. The service uses FastAPI, LangGraph, LangChain,
+ChromaDB and PostgreSQL, and can serve web chat, WhatsApp and Facebook
+Messenger channels.
 
 ## What it does
 
-- Retrieves NourDoc information from `knowledge_base/company_data.py` before
-  answering substantive questions.
-- Combines semantic retrieval with exact matching over source records, then
-  returns the original facts with their topic labels.
-- Uses the same NourDoc-specific response rules across the chat channels:
-  no unsupported product, pricing, security, clinical or integration claims;
-  pending or proposed terms must stay qualified.
-- Saves follow-up inquiries when a user explicitly requests sales, a demo,
-  enterprise or partnership contact.
-- Keeps conversation memory and CRM inquiry records in PostgreSQL.
+- Retrieves information from the supplied Tashfeen website knowledge base.
+- Combines semantic retrieval with exact-term matching and returns the original
+  source records with their section labels.
+- Avoids visa guarantees and unsupported claims about eligibility, fees,
+  processing times, documentation or government policy.
+- Gives clear, professional answers tailored to the user's stated immigration
+  question and circumstances, while distinguishing uncertainty.
+- Builds immigration leads from details users choose to share: name, phone,
+  visa/immigration type, destination country, optional budget and case notes.
+- Always asks each eligible lead once for a preferred calling time; the user
+  may decline. Budget and additional case details are optional intake questions.
+  Shared details are saved, and qualification questions stop when intake is done.
+- Updates the live dashboard as lead information arrives, including preferred
+  calling time.
+- Refreshes a live bullet summary of the user's interests, questions,
+  preferences and constraints as each inquiry develops.
+- Keeps conversation memory and inquiry records in PostgreSQL.
 - Serves a web chat widget and receives WhatsApp and Messenger webhooks.
 
 ## Run locally
@@ -29,38 +37,33 @@ pip install -r requirements.txt
 ```
 
 Configure environment variables in `.env` for `OPENAI_API_KEY`,
-`DATABASE_URL`, and any channels you enable. Do not commit credentials.
+`DATABASE_URL`, and any channels you enable. Set `TASHFEEN_REPORT_TO_EMAIL`
+to the inbox for inquiry notifications. Set `ANSWER_STYLE` to control reply
+length, tone and formatting; the default is concise and professional. Restart
+the app after changing `.env`. This setting does not override accuracy,
+immigration safeguards, language matching or lead-flow rules. Do not commit
+credentials.
 
-Build the NourDoc vector index and start the API:
+Build the Tashfeen vector index and start the API:
 
 ```powershell
 python -m jobs.rebuild_knowledge_base_job
 python run_server.py
 ```
 
-The server exposes `/chat` and `/widget` for web chat, `/webhook/whatsapp`
-and `/webhook/messenger` for channel integrations, `/admin/reindex` to rebuild
-the source index, and `/admin/leads` for saved inquiries. The live lead,
-platform and engagement dashboard is available at `/dashboard`. It uses SSE
-updates from `/estate/dashboard/stream` with a 5-second REST polling fallback.
-
-## Knowledge and accuracy
-
-`knowledge_base/company_data.py` is the canonical source set. Records preserve
-the qualifiers present in the supplied NourDoc website content, including
-proposed trial allowances, pricing subject to approval, optional entitlements,
-architectural capacity claims, and published security statements that need
-contractual verification. Update that source and run
-`python -m jobs.rebuild_knowledge_base_job` whenever the knowledge changes.
-
-Conversation threads use a versioned NourDoc namespace so earlier assistant
-conversation history is not reused as NourDoc evidence.
+The canonical retrieval records are
+`knowledge_base/sources/tashfeen_chunks.jsonl`; the accompanying Markdown
+source is `knowledge_base/sources/tashfeen_knowledge_base.md`. Run the rebuild
+command after changing the JSONL records. The API also exposes
+`POST /admin/reindex` to rebuild the index, `/chat` and `/widget` for web chat,
+the WhatsApp and Messenger webhook endpoints, and `/admin/leads` for saved
+inquiries. The dashboard is available at `/dashboard`.
 
 ## Main components
 
-- `conversation_layer/`: NourDoc prompt, retrieval-first agent graph and tools.
-- `knowledge_base/`: curated source records, generic retriever and Chroma store.
+- `conversation_layer/`: retrieval-first assistant, prompts and tools.
+- `knowledge_base/`: Tashfeen source records, retrieval and Chroma store.
 - `memory/`: PostgreSQL conversation checkpoint and inquiry persistence.
-- `webhook/`: web chat, Messenger, WhatsApp and internal reporting endpoints.
-- `frontend/`: NourDoc-branded web chat widget.
+- `webhook/`: web chat, Messenger, WhatsApp and reporting endpoints.
+- `frontend/`: web chat widget and inquiry dashboard.
 - `tests/`: focused retrieval, prompt, channel and lifecycle tests.

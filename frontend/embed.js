@@ -10,7 +10,7 @@
 
     const frame = document.createElement("iframe");
     frame.id = "leadhive-widget-frame";
-    frame.title = "NourDoc chat assistant";
+    frame.title = "Tashfeen Immigration Solutions chat assistant";
     frame.src = new URL("./", script.src).href;
     frame.setAttribute("scrolling", "no");
     frame.style.cssText = [

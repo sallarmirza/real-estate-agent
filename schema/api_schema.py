@@ -34,8 +34,11 @@ class LeadOut(BaseModel):
     company_name: Optional[str] = None
     clinic_hospital_name: Optional[str] = None
     country: Optional[str] = None
+    destination_country: Optional[str] = None
     product_interest: Optional[str] = None
     use_case: Optional[str] = None
+    additional_info: Optional[str] = None
+    notes: Optional[str] = None
     expected_usage: Optional[str] = None
     budget_range: Optional[str] = None
     preferred_call_time: Optional[str] = None
@@ -57,8 +60,10 @@ class DashboardLeadOut(BaseModel):
     company_name: Optional[str] = None
     clinic_hospital_name: Optional[str] = None
     country: Optional[str] = None
+    destination_country: Optional[str] = None
     product_interest: Optional[str] = None
     use_case: Optional[str] = None
+    additional_info: Optional[str] = None
     expected_usage: Optional[str] = None
     budget_range: Optional[str] = None
     preferred_call_time: Optional[str] = None

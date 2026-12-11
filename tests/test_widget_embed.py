@@ -2,6 +2,7 @@ import unittest
 from pathlib import Path
 
 from fastapi import FastAPI
+from fastapi.responses import HTMLResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.testclient import TestClient
 
@@ -23,14 +24,14 @@ class WidgetEmbedTests(unittest.TestCase):
         self.assertEqual(loader_response.status_code, 200)
         self.assertIn("leadhive-widget-frame", loader_response.text)
         self.assertEqual(widget_response.status_code, 200)
-        self.assertIn("NourDoc", widget_response.text)
+        self.assertIn("Tashfeen Immigration Solutions", widget_response.text)
         self.assertNotIn("Tanveer Associates", widget_response.text)
 
-    def test_nourdoc_live_dashboard_page_is_served(self):
+    def test_tashfeen_live_dashboard_page_is_served(self):
         frontend = Path(__file__).resolve().parents[1] / "frontend"
         app = FastAPI()
 
-        @app.get("/dashboard")
+        @app.get("/dashboard", response_class=HTMLResponse)
         def dashboard():
             return (frontend / "dashboard.html").read_text(encoding="utf-8")
 
@@ -38,12 +39,24 @@ class WidgetEmbedTests(unittest.TestCase):
             response = client.get("/dashboard")
 
         self.assertEqual(response.status_code, 200)
-        self.assertIn("NourDoc Live Lead Dashboard", response.text)
+        self.assertIn("<title>Tashfeen | Live Inquiry Dashboard</title>", response.text)
+        self.assertIn("Lead overview", response.text)
         self.assertIn("/estate/dashboard/stream", response.text)
-        self.assertIn("Live Inquiries", response.text)
-        self.assertIn("<th>Summary</th>", response.text)
-        self.assertIn("<th>Phone</th>", response.text)
-        self.assertIn("<th>Email</th>", response.text)
+        self.assertIn("Live inquiries", response.text)
+        self.assertIn('id="leadSearch"', response.text)
+        self.assertIn('id="platformTabs"', response.text)
+        self.assertIn('id="leadsBody"', response.text)
+        self.assertIn('scope="col">Phone</th>', response.text)
+        self.assertIn('scope="col">Destination</th>', response.text)
+        self.assertIn('scope="col">Visa / immigration type</th>', response.text)
+        self.assertIn('scope="col">Budget</th>', response.text)
+        self.assertIn('scope="col">Preferred calling time</th>', response.text)
+        self.assertIn("lead.preferred_call_time", response.text)
+        self.assertIn('scope="col">Additional info</th>', response.text)
+        self.assertIn('scope="col">Conversation summary</th>', response.text)
+        self.assertIn("lead.summary", response.text)
+        self.assertIn('<ul class="summary-list">', response.text)
+        self.assertNotIn(".slice(0, 5)", response.text)
 
 
 if __name__ == "__main__":

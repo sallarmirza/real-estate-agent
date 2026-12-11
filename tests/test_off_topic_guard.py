@@ -1,4 +1,6 @@
+import os
 import unittest
+from unittest.mock import patch
 
 from conversation_layer.system_prompt import (
     classify_user_intent,
@@ -6,41 +8,77 @@ from conversation_layer.system_prompt import (
     is_clear_off_topic_message,
     off_topic_redirect,
 )
-from langchain_core.messages import HumanMessage
+from langchain_core.messages import AIMessage, HumanMessage
 
 
 class OffTopicGuardTests(unittest.TestCase):
-    def test_subscription_plan_query_is_nourdoc_sales(self):
-        message = "What are the Starter, Growth and Professional plans, with minutes and prices?"
-        self.assertFalse(is_clear_off_topic_message(message))
-        self.assertEqual(classify_user_intent(message), "nourdoc_sales")
-
-    def test_source_query_forms_are_not_over_blocked(self):
+    def test_immigration_pathway_queries_are_supported(self):
         for message in (
-            "What is SOAP documentation?",
-            "How does batch processing work?",
-            "What does the API integration support?",
-            "Tell me more about the platform.",
+            "What Canadian immigration pathways are available?",
+            "How does Express Entry work?",
+            "What should I know about a study permit?",
+            "What are your offices in Lahore?",
         ):
             with self.subTest(message=message):
                 self.assertFalse(is_clear_off_topic_message(message))
-                intent = classify_user_intent(message)
-                self.assertIn(intent, {"nourdoc_support", "nourdoc_sales"})
+                self.assertEqual(classify_user_intent(message), "tashfeen_support")
 
-    def test_output_format_question_is_nourdoc_support(self):
-        message = "What output formats are supported?"
+    def test_consultation_request_is_classified_separately(self):
+        message = "I'd like to book a consultation."
         self.assertFalse(is_clear_off_topic_message(message))
-        self.assertEqual(classify_user_intent(message), "nourdoc_support")
+        self.assertEqual(classify_user_intent(message), "tashfeen_consultation")
 
-    def test_tagline_follow_up_is_nourdoc_support(self):
-        message = "What does its tagline mean?"
-        self.assertFalse(is_clear_off_topic_message(message))
-        self.assertEqual(classify_user_intent(message), "nourdoc_support")
+    def test_short_answer_is_treated_as_contextual_support(self):
+        for message in (
+            "no",
+            "No.",
+            "not yet",
+            "yes",
+            "It's not confirmed yet.",
+            "I'm still deciding.",
+        ):
+            with self.subTest(message=message):
+                self.assertFalse(is_clear_off_topic_message(message))
+                self.assertEqual(classify_user_intent(message), "tashfeen_support")
 
-    def test_why_use_service_is_sales_intent_not_redirect(self):
-        message = "why should i use your service"
-        self.assertFalse(is_clear_off_topic_message(message))
-        self.assertEqual(classify_user_intent(message), "nourdoc_sales")
+    def test_contextual_reply_uses_model_instead_of_off_topic_redirect(self):
+        os.environ.setdefault("OPENAI_API_KEY", "unit-test-key")
+        with patch("memory.short_term_memory.get_checkpointer", return_value=None):
+            from conversation_layer import graph
+
+        model_reply = AIMessage(content="That's okay; you can decide later.")
+        state = {
+            "messages": [
+                AIMessage(
+                    content=(
+                        "Which program and intake are you targeting?"
+                    )
+                ),
+                HumanMessage(content="It's not confirmed yet."),
+            ],
+            "platform": "web",
+            "intro_sent": True,
+            "retrieval_context": "",
+        }
+
+        with patch.object(graph, "_llm") as model:
+            model.invoke.return_value = model_reply
+            result = graph.call_model(state)
+
+        model.invoke.assert_called_once()
+        self.assertEqual(
+            result["messages"][0].content,
+            "That's okay; you can decide later.",
+        )
+
+    def test_immigration_refusal_and_guarantee_questions_are_supported(self):
+        for message in (
+            "Can you guarantee my Canada visa?",
+            "My visitor visa was refused; what can I do?",
+        ):
+            with self.subTest(message=message):
+                self.assertFalse(is_clear_off_topic_message(message))
+                self.assertEqual(classify_user_intent(message), "tashfeen_support")
 
     def test_arithmetic_question_is_rejected_as_unrelated(self):
         message = "what is 2+2"
@@ -52,36 +90,7 @@ class OffTopicGuardTests(unittest.TestCase):
         self.assertTrue(is_clear_off_topic_message(message))
         self.assertEqual(classify_user_intent(message), "unrelated")
 
-    def test_sales_query_is_classified_as_nourdoc_sales(self):
-        message = "I want a demo for my 200-bed hospital. My budget is PKR 100,000."
-        self.assertFalse(is_clear_off_topic_message(message))
-        self.assertEqual(classify_user_intent(message), "nourdoc_sales")
-
-    def test_nourdoc_typo_is_treated_as_brand_support(self):
-        message = "what is neudoc"
-        self.assertFalse(is_clear_off_topic_message(message))
-        self.assertEqual(classify_user_intent(message), "nourdoc_support")
-
-    def test_ios_follow_up_is_treated_as_nourdoc_support(self):
-        message = "is it available for ios"
-        self.assertFalse(is_clear_off_topic_message(message))
-        self.assertEqual(classify_user_intent(message), "nourdoc_support")
-    def test_unrelated_chemistry_question_is_redirected(self):
-        message = "and what is chemistry"
-
-        self.assertTrue(is_clear_off_topic_message(message))
-        redirect = off_topic_redirect(message)
-        self.assertIsNotNone(redirect)
-        self.assertIn("NourDoc", redirect)
-
-    def test_healthcare_ai_question_is_not_blocked(self):
-        self.assertFalse(
-            is_clear_off_topic_message(
-                "How does NourDoc use clinical language processing?"
-            )
-        )
-
-    def test_roman_urdu_redirect_uses_nourdoc_brand(self):
+    def test_unrelated_question_gets_localized_redirect(self):
         message = "chemistry kya hai"
         redirect = off_topic_redirect(message)
         self.assertIsNotNone(redirect)
@@ -91,8 +100,8 @@ class OffTopicGuardTests(unittest.TestCase):
             False,
         )
 
-        self.assertIn("NourDoc ka AI assistant", answer)
-        self.assertIn("clinical documentation", answer)
+        self.assertIn("Tashfeen Immigration Solutions ka AI assistant", answer)
+        self.assertIn("Canada immigration", answer)
         self.assertTrue(intro_sent)
 
 

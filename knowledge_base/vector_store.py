@@ -38,7 +38,7 @@ def _chunk_signature(content: str, metadata: dict) -> tuple:
 
 
 def _index_chunk_differences(store: Chroma) -> tuple[int, int]:
-    """Return missing-current and obsolete company chunk counts."""
+    """Return missing-current and obsolete Tashfeen chunk counts."""
     expected_chunks = _split_documents(get_company_documents())
     expected = Counter(
         _chunk_signature(chunk.page_content, chunk.metadata)
@@ -74,7 +74,7 @@ def _warn_if_index_is_stale(store: Chroma) -> None:
 
 
 def build_vector_store() -> Chroma:
-    """Build a brand new Chroma vector store from the company knowledge base."""
+    """Build a brand new Chroma vector store from the Tashfeen knowledge base."""
     documents = get_company_documents()
     chunks = _split_documents(documents)
     os.makedirs(CHROMA_DB_PATH, exist_ok=True)
@@ -100,9 +100,9 @@ def load_vector_store() -> Chroma:
 
 
 def rebuild_vector_store() -> Chroma:
-    """Delete the existing store and rebuild it from the current company data.
+    """Delete the existing store and rebuild it from the current Tashfeen data.
 
-    Call this after editing knowledge_base/company_data.py, or hit the
+    Call this after changing knowledge_base/sources/tashfeen_chunks.jsonl, or hit the
     POST /admin/reindex endpoint, which calls this for you.
     """
     if os.path.exists(CHROMA_DB_PATH):

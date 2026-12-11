@@ -9,25 +9,25 @@ from conversation_layer.system_prompt import (
 
 
 class FirstReplyIntroductionTests(unittest.TestCase):
-    def test_english_greeting_uses_nourdoc_brand(self):
+    def test_english_greeting_uses_tashfeen_brand(self):
         answer, intro_sent = ensure_first_reply_introduction(
             "Hello! How can I assist today?",
             [HumanMessage(content="hey")],
             False,
         )
 
-        self.assertIn("AI assistant for NourDoc", answer)
+        self.assertIn("AI assistant for Tashfeen Immigration Solutions", answer)
         self.assertTrue(intro_sent)
 
     def test_first_answer_is_prefixed_in_roman_urdu(self):
         answer, intro_sent = ensure_first_reply_introduction(
-            "NourDoc can draft structured SOAP notes.",
-            [HumanMessage(content="NourDoc kya karta hai?")],
+            "The C11 work permit may be relevant to business owners.",
+            [HumanMessage(content="Canada work permit kaise milega?")],
             False,
         )
 
-        self.assertTrue(answer.startswith("Salam, main NourDoc ka AI assistant hoon."))
-        self.assertIn("SOAP notes", answer)
+        self.assertTrue(answer.startswith("Salam, main Tashfeen"))
+        self.assertIn("C11 work permit", answer)
         self.assertTrue(intro_sent)
 
     def test_urdu_greeting_is_in_urdu_script(self):
@@ -37,12 +37,12 @@ class FirstReplyIntroductionTests(unittest.TestCase):
             False,
         )
 
-        self.assertIn("NourDoc", answer)
+        self.assertIn("تشفیین امیگریشن سلوشنز", answer)
         self.assertIn("اے آئی اسسٹنٹ", answer)
         self.assertTrue(intro_sent)
 
-    def test_existing_nourdoc_introduction_is_not_duplicated(self):
-        original_answer = "I'm the AI assistant for NourDoc. Hello!"
+    def test_existing_tashfeen_introduction_is_not_duplicated(self):
+        original_answer = "I'm the AI assistant for Tashfeen Immigration Solutions. Hello!"
         answer, intro_sent = ensure_first_reply_introduction(
             original_answer,
             [HumanMessage(content="hello")],
@@ -55,18 +55,16 @@ class FirstReplyIntroductionTests(unittest.TestCase):
     def test_prompt_contains_current_source_context(self):
         prompt = build_system_prompt(
             {
-                "messages": [HumanMessage(content="Tell me about plans")],
+                "messages": [HumanMessage(content="Tell me about C11")],
                 "platform": "web",
-                "retrieval_context": "[Plans] Monthly pricing needs approval.",
+                "retrieval_context": "[C11 Work Permit] No job offer is required.",
             }
         )
-        self.assertIn("Monthly pricing needs approval.", prompt)
-        self.assertIn("Reply language: English", prompt)
-        self.assertNotIn("Tanveer Associates", prompt)
-        self.assertIn("Never end an iOS", prompt)
-        self.assertIn("Do not expose NourDoc", prompt)
-        self.assertIn("Do not ask whether the", prompt)
-        self.assertIn("prefers cloud or on-premises deployment", prompt)
+        self.assertIn("No job offer is required.", prompt)
+        self.assertIn("Reply language:\nEnglish", prompt)
+        self.assertIn("Never guarantee a visa", prompt)
+        self.assertNotIn("NourDoc", prompt)
+        self.assertNotIn("clinic/hospital", prompt)
 
 
 if __name__ == "__main__":

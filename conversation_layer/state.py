@@ -1,4 +1,4 @@
-"""State persisted between NourDoc assistant conversation turns."""
+"""State persisted between Tashfeen assistant conversation turns."""
 
 from typing import Annotated, Optional
 
@@ -19,10 +19,14 @@ class AgentState(TypedDict):
     company_name: Optional[str]
     clinic_hospital_name: Optional[str]
     country: Optional[str]
+    destination_country: Optional[str]
     product_interest: Optional[str]
     use_case: Optional[str]
+    additional_info: Optional[str]
     expected_usage: Optional[str]
     budget_range: Optional[str]
+    preferred_call_time: Optional[str]
+    lead_complete_before_turn: bool
 
     retrieval_context: Optional[str]
     intro_sent: bool

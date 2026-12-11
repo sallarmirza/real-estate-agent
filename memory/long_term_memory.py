@@ -3,7 +3,7 @@
 This is intentionally separate from short_term_memory.py:
 - short_term_memory (LangGraph's PostgresSaver checkpointer) = "what did
   we say to each other" -- the raw conversation.
-- long_term_memory (this file)  = NourDoc follow-up inquiries: contact
+- long_term_memory (this file)  = Tashfeen follow-up inquiries: contact
   details, company, country, product interest and use case.
 
 Uses a single shared connection pool (psycopg_pool) rather than opening a
@@ -55,8 +55,10 @@ CREATE TABLE IF NOT EXISTS leads (
     summary               TEXT,
     company_name          TEXT,
     country               TEXT,
+    destination_country   TEXT,
     product_interest      TEXT,
     use_case              TEXT,
+    additional_info       TEXT,
     callback_requested    BOOLEAN NOT NULL DEFAULT FALSE,
     clinic_hospital_name  TEXT,
     expected_usage        TEXT,
@@ -69,8 +71,10 @@ ALTER TABLE leads ADD COLUMN IF NOT EXISTS final_stage_reported_at TIMESTAMPTZ;
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS summary TEXT;
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS company_name TEXT;
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS country TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS destination_country TEXT;
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS product_interest TEXT;
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS use_case TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS additional_info TEXT;
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS callback_requested BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS clinic_hospital_name TEXT;
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS expected_usage TEXT;
@@ -138,7 +142,7 @@ def close_pool() -> None:
 
 
 def get_lead(user_id: str, platform: str) -> Optional[dict]:
-    """Fetch a NourDoc inquiry, excluding records from the previous assistant."""
+    """Fetch a Tashfeen inquiry, excluding records from the previous assistant."""
     pool = _get_pool()
     with pool.connection() as conn:
         with conn.cursor(row_factory=dict_row) as cur:
@@ -172,8 +176,10 @@ def upsert_lead(
     conversation_messages: Optional[Sequence[object]] = None,
     company_name: Optional[str] = None,
     country: Optional[str] = None,
+    destination_country: Optional[str] = None,
     product_interest: Optional[str] = None,
     use_case: Optional[str] = None,
+    additional_info: Optional[str] = None,
     callback_requested: Optional[bool] = None,
     expected_usage: Optional[str] = None,
 ) -> Optional[dict]:
@@ -194,7 +200,8 @@ def upsert_lead(
                 preferred_call_time, site_visit_requested, site_visit_answered,
                 notes, stage, score, message_count, contact_reported_at,
                 final_stage_reported_at, created_at, updated_at, company_name,
-                country, product_interest, use_case, callback_requested,
+                country, destination_country, product_interest, use_case,
+                additional_info, callback_requested,
                 clinic_hospital_name, expected_usage
             )
             VALUES (
@@ -209,7 +216,8 @@ def upsert_lead(
                      WHERE user_id = %(user_id)s AND platform = %(platform)s),
                     %(message_count)s, 0
                 ), NULL, NULL, %(now)s, %(now)s, %(company_name)s, %(country)s,
-                %(product_interest)s, %(use_case)s,
+                %(destination_country)s, %(product_interest)s, %(use_case)s,
+                %(additional_info)s,
                 COALESCE(%(callback_requested)s, FALSE),
                 %(clinic_hospital_name)s, %(expected_usage)s
             )
@@ -228,8 +236,10 @@ def upsert_lead(
                 notes                = COALESCE(EXCLUDED.notes, leads.notes),
                 company_name         = COALESCE(EXCLUDED.company_name, leads.company_name),
                 country              = COALESCE(EXCLUDED.country, leads.country),
+                destination_country  = COALESCE(EXCLUDED.destination_country, leads.destination_country),
                 product_interest     = COALESCE(EXCLUDED.product_interest, leads.product_interest),
                 use_case             = COALESCE(EXCLUDED.use_case, leads.use_case),
+                additional_info      = COALESCE(EXCLUDED.additional_info, leads.additional_info),
                 callback_requested   = COALESCE(%(callback_requested)s, leads.callback_requested),
                 clinic_hospital_name = COALESCE(EXCLUDED.clinic_hospital_name, leads.clinic_hospital_name),
                 expected_usage       = COALESCE(EXCLUDED.expected_usage, leads.expected_usage),
@@ -251,7 +261,9 @@ def upsert_lead(
                 "site_visit_requested": site_visit_requested,
                 "site_visit_answered": site_visit_answered, "notes": notes,
                 "company_name": company_name, "country": country,
+                "destination_country": destination_country,
                 "product_interest": product_interest, "use_case": use_case,
+                "additional_info": additional_info,
                 "callback_requested": callback_requested,
                 "clinic_hospital_name": company_name,
                 "expected_usage": expected_usage,
@@ -268,10 +280,7 @@ def upsert_lead(
               AND callback_requested IS TRUE
               AND product_interest IS NOT NULL
               AND NULLIF(BTRIM(name), '') IS NOT NULL
-              AND (
-                NULLIF(BTRIM(phone), '') IS NOT NULL
-                OR NULLIF(BTRIM(email), '') IS NOT NULL
-              )
+              AND NULLIF(BTRIM(phone), '') IS NOT NULL
             RETURNING TRUE
             """,
             (now, user_id, platform),
@@ -282,6 +291,9 @@ def upsert_lead(
     lead = get_lead(user_id, platform)
     if lead is None:
         raise RuntimeError(f"Lead upsert succeeded but lead was not found for {platform}:{user_id}")
+
+    from webhook.dashboard_events import publish_dashboard_event
+    publish_dashboard_event()
 
     if should_notify:
         from app.settings import REPORTING_ENABLED
@@ -298,7 +310,7 @@ def update_lead_summary(
     platform: str,
     conversation_messages: Sequence[object],
 ) -> Optional[str]:
-    """Refresh a complete lead's summary and notify the live dashboard."""
+    """Refresh the conversation summary and push the updated lead to the dashboard."""
     lead = get_lead(user_id, platform)
     if (
         not lead
@@ -308,14 +320,22 @@ def update_lead_summary(
             or (lead.get("clinic_hospital_name") or "").strip()
             or (lead.get("expected_usage") or "").strip()
             or (lead.get("budget_range") or "").strip()
+            or (lead.get("destination_country") or "").strip()
+            or (lead.get("additional_info") or "").strip()
         )
     ):
         return None
 
     try:
-        from reporting.leads_report import build_compact_lead_summary
+        from reporting.leads_report import summarize_conversation
 
-        summary = build_compact_lead_summary(lead)
+        summary = summarize_conversation(
+            conversation_messages,
+            lead=lead,
+            fallback_on_error=False,
+        )
+        if not summary:
+            return lead.get("summary")
         now = datetime.now(timezone.utc)
         pool = _get_pool()
         with pool.connection() as conn:
@@ -330,6 +350,8 @@ def update_lead_summary(
                     OR NULLIF(BTRIM(clinic_hospital_name), '') IS NOT NULL
                     OR NULLIF(BTRIM(expected_usage), '') IS NOT NULL
                     OR NULLIF(BTRIM(budget_range), '') IS NOT NULL
+                    OR NULLIF(BTRIM(destination_country), '') IS NOT NULL
+                    OR NULLIF(BTRIM(additional_info), '') IS NOT NULL
                   )
                 """,
                 (summary, now, user_id, platform),
@@ -393,7 +415,7 @@ def mark_handoff(user_id: str, platform: str, reason: str) -> None:
 
 
 def list_leads(stage: Optional[str] = None) -> list[dict]:
-    """List NourDoc inquiries, optionally filtered by stage."""
+    """List Tashfeen inquiries, optionally filtered by stage."""
     pool = _get_pool()
     with pool.connection() as conn:
         with conn.cursor(row_factory=dict_row) as cur:

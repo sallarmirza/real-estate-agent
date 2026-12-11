@@ -48,9 +48,9 @@ def close_checkpointer() -> None:
 
 
 def build_thread_id(platform: str, user_id: str) -> str:
-    """Build a versioned NourDoc thread id scoped to one user and channel.
+    """Build a versioned Tashfeen thread id scoped to one user and channel.
 
-    The versioned namespace keeps conversations from the previous real-estate
-    assistant from being reused as NourDoc conversation history.
+    The versioned namespace prevents conversations from the previous assistant
+    from being reused as Tashfeen conversation history.
     """
-    return f"nourdoc:v1:{platform}:{user_id}"
+    return f"tashfeen:v1:{platform}:{user_id}"

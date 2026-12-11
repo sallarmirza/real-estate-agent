@@ -36,7 +36,7 @@ async def lifespan(app: FastAPI):
                 close_lead_pool()
 
 
-app = FastAPI(title="NourDoc AI Assistant", version="2.0.0", lifespan=lifespan)
+app = FastAPI(title="Tashfeen Immigration Assistant", version="2.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -55,12 +55,12 @@ app.include_router(stream_router)
 
 @app.get("/")
 def health_check():
-    return {"status": "ok", "message": "NourDoc AI Assistant is running."}
+    return {"status": "ok", "message": "Tashfeen Immigration Assistant is running."}
 
 
 @app.get("/dashboard", response_class=HTMLResponse)
-def nourdoc_dashboard():
-    """Serve the NourDoc live lead and engagement dashboard."""
+def tashfeen_dashboard():
+    """Serve the Tashfeen live inquiry dashboard."""
     from pathlib import Path
     dashboard_path = Path(__file__).resolve().parent.parent / "frontend" / "dashboard.html"
     return HTMLResponse(content=dashboard_path.read_text(encoding="utf-8"))
@@ -70,7 +70,7 @@ def nourdoc_dashboard():
 
 @app.post("/admin/reindex")
 def reindex_knowledge_base():
-    """Rebuild the vector database after editing knowledge_base/company_data.py."""
+    """Rebuild the vector database after changing the Tashfeen source records."""
     try:
         rebuild_vector_store()
         knowledge_base_retriever.refresh()

@@ -1,4 +1,4 @@
-"""LangGraph tool-calling workflow for NourDoc support and sales inquiries."""
+"""LangGraph tool-calling workflow for Tashfeen immigration inquiries."""
 
 import logging
 import os
@@ -13,16 +13,20 @@ from conversation_layer.system_prompt import (
     build_system_prompt,
     ensure_first_reply_introduction,
     classify_user_intent,
+    budget_question_state,
+    call_time_question_state,
+    additional_info_question_state,
     is_clear_off_topic_message,
     off_topic_redirect,
 )
 from conversation_layer.tools import TOOLS
 from knowledge_base.retriever import format_context, retrieve_documents
 from lead_intelligence.lead_scoring import (
-    capture_explicit_nourdoc_lead_details,
+    GENERAL_INQUIRY,
+    capture_explicit_tashfeen_lead_details,
     classify_lead,
+    has_product_interest,
 )
-from knowledge_base.company_data import CATEGORIZED_INFO
 from memory.long_term_memory import get_lead, increment_message_count, update_lead_summary, upsert_lead
 from memory.short_term_memory import build_thread_id, get_checkpointer
 
@@ -40,7 +44,7 @@ _NON_SEARCH_REPLIES = {
 
 
 def retrieve_turn_context(state: AgentState) -> dict:
-    """Fetch NourDoc source records before the model answers a substantive turn."""
+    """Fetch Tashfeen source records before the model answers a substantive turn."""
     latest_user_message = next(
         (message for message in reversed(state["messages"]) if getattr(message, "type", None) == "human"),
         None,
@@ -67,167 +71,7 @@ def call_model(state: AgentState) -> dict:
     )
     user_text = getattr(latest_user_message, "content", "")
     intent = classify_user_intent(user_text) if isinstance(user_text, str) else "unknown"
-    if isinstance(user_text, str):
-        normalized = user_text.casefold()
-        asks_subscription_plans = any(
-            term in normalized
-            for term in (
-                "starter", "growth", "professional", "enterprise",
-                "subscription plan", "subscription plans",
-                "monthly plan", "monthly plans", "plan prices",
-                "plan price", "pricing plans", "pricing plan",
-            )
-        ) or (
-            "price" in normalized
-            and any(
-                term in normalized
-                for term in ("plan", "plans", "starter", "growth", "professional")
-            )
-        )
-        if asks_subscription_plans:
-            answer = (
-                "NourDoc's supplied Pakistan catalogue shows these reference plan allowances:\n\n"
-                "- Free Trial: proposed 30 processing minutes at PKR 0.\n"
-                "- Starter: 300 minutes/month; displayed reference price PKR 5,817/month.\n"
-                "- Growth: 1,500 minutes/month; displayed reference price PKR 29,085/month.\n"
-                "- Professional: 5,000 minutes/month; displayed reference price PKR 96,950/month.\n"
-                "- Enterprise: 50,000 to 1,000,000+ minutes/month; custom quotation.\n\n"
-                "The recurring Starter, Growth and Professional prices and the final "
-                "overage terms are subject to official commercial approval. The "
-                "Free Trial allowance is also described as proposed. Availability, "
-                "taxes and final checkout terms should be confirmed before purchase.\n\n"
-                "How many consultations or encounters does your clinic or hospital "
-                "process per month, and what monthly budget are you considering?"
-            )
-            answer, intro_sent = ensure_first_reply_introduction(
-                answer,
-                state["messages"],
-                state.get("intro_sent", False),
-            )
-            return {"messages": [AIMessage(content=answer)], "intro_sent": intro_sent}
-        asks_output_formats = any(
-            term in normalized
-            for term in (
-                "output format", "output formats", "supported format",
-                "supported formats", "format supported", "formats supported",
-                "json", "xml", "csv", "pdf", "api payload",
-            )
-        )
-        if asks_output_formats:
-            answer = (
-                "NourDoc's supplied platform information lists JSON, XML, CSV, "
-                "PDF and API or integration payload outputs.\n\n"
-                "Output availability can be configured according to the target "
-                "workflow and organization-specific format requirements. A "
-                "specific EHR, EMR, HIMS or API integration also requires "
-                "technical confirmation."
-            )
-            answer, intro_sent = ensure_first_reply_introduction(
-                answer,
-                state["messages"],
-                state.get("intro_sent", False),
-            )
-            return {"messages": [AIMessage(content=answer)], "intro_sent": intro_sent}
-        asks_why_use_nourdoc = any(
-            term in normalized
-            for term in (
-                "why should i use",
-                "why use nourdoc",
-                "why choose nourdoc",
-                "why nourdoc",
-                "benefits of nourdoc",
-                "better than",
-                "competitor",
-                "comparison",
-                "another service",
-                "used another",
-            )
-        )
-        if asks_why_use_nourdoc:
-            answer = (
-                "NourDoc helps reduce repetitive clinical documentation so clinicians "
-                "can spend more time with patients. It converts speech and clinical "
-                "notes into structured SOAP documentation, supports ICD-10/CPT "
-                "workflows, and offers JSON, XML, CSV, PDF and API-ready outputs "
-                "for downstream healthcare systems.\n\n"
-                "It is designed to keep professional review in the workflow and "
-                "support flexible cloud, on-premises or hybrid deployments.\n\n"
-                "Which clinic or hospital do you work with, and roughly how many "
-                "consultations or encounters do you process per month?"
-            )
-            answer, intro_sent = ensure_first_reply_introduction(
-                answer,
-                state["messages"],
-                state.get("intro_sent", False),
-            )
-            return {"messages": [AIMessage(content=answer)], "intro_sent": intro_sent}
-        asks_compliance_review = any(
-            term in normalized
-            for term in (
-                "compliance", "hipaa", "gdpr", "regulatory",
-                "data residency", "security review", "deployment model",
-            )
-        )
-        if asks_compliance_review:
-            answer = (
-                "NourDoc can scope the required controls and agreements only after "
-                "the country or region is known.\n\n"
-                "Please share:\n"
-                "- Your name\n"
-                "- Work email\n"
-                "- Clinic or hospital name\n"
-                "- Country or region\n"
-                "- Expected monthly encounter or consultation volume\n"
-                "- Monthly budget\n\n"
-                "I will capture these details in NourDoc's lead system for follow-up."
-            )
-            answer, intro_sent = ensure_first_reply_introduction(
-                answer,
-                state["messages"],
-                state.get("intro_sent", False),
-            )
-            return {"messages": [AIMessage(content=answer)], "intro_sent": intro_sent}
-        asks_app_availability = any(
-            term in normalized
-            for term in ("available for ios", "ios app", "iphone app", "ipad app", "android app", "google play")
-        )
-        if asks_app_availability:
-            answer = (
-                "NourDoc's supplied website states that a point-of-care Android app "
-                "is available: Android v1.0 and Google Play are listed.\n\n"
-                "The supplied website content does not confirm an iOS app or iPad "
-                "availability.\n\n"
-                "Could you share your name and work email so I can capture this "
-                "iOS availability follow-up for NourDoc?"
-            )
-            answer, intro_sent = ensure_first_reply_introduction(
-                answer,
-                state["messages"],
-                state.get("intro_sent", False),
-            )
-            return {"messages": [AIMessage(content=answer)], "intro_sent": intro_sent}
-        asks_brand_overview = (
-            "what is " in normalized
-            or "what is" in normalized
-            or "tell me about" in normalized
-        ) and any(
-            alias in normalized.replace("-", " ")
-            for alias in ("nourdoc", "nour doc", "neudoc", "newdoc")
-        )
-        if asks_brand_overview:
-            overview_facts = CATEGORIZED_INFO.get("Brand and Company", [])[:3]
-            core_facts = CATEGORIZED_INFO.get("Product and Core Capabilities", [])[:4]
-            answer = (
-                "NourDoc is ambient clinical intelligence for modern healthcare.\n\n"
-                + "\n".join(f"- {fact}" for fact in (overview_facts + core_facts))
-            )
-            answer, intro_sent = ensure_first_reply_introduction(
-                answer,
-                state["messages"],
-                state.get("intro_sent", False),
-            )
-            return {"messages": [AIMessage(content=answer)], "intro_sent": intro_sent}
-    if intent in {"unrelated", "unknown"}:
+    if intent == "unrelated":
         answer = off_topic_redirect(user_text)
         if answer is not None:
             answer, intro_sent = ensure_first_reply_introduction(
@@ -266,14 +110,29 @@ _compiled_graph = _build_graph()
 
 
 def run_turn(message: str, platform: str, user_id: str) -> str:
-    """Run a NourDoc support/sales conversation turn and return its reply."""
+    """Run a Tashfeen support/consultation turn and return its reply."""
     thread_id = build_thread_id(platform, user_id)
     lead = get_lead(user_id, platform) or {}
     config = {"configurable": {"thread_id": thread_id}}
     checkpoint = _compiled_graph.get_state(config)
     saved_state = checkpoint.values if checkpoint else {}
     increment_message_count(user_id, platform)
-    explicit_lead = capture_explicit_nourdoc_lead_details(message)
+    has_existing_lead = any(
+        (
+            lead.get("product_interest"),
+            lead.get("destination_country"),
+            saved_state.get("product_interest"),
+            saved_state.get("destination_country"),
+        )
+    )
+    saved_messages = saved_state.get("messages", [])
+    explicit_lead = capture_explicit_tashfeen_lead_details(
+        message,
+        has_existing_lead=has_existing_lead,
+        awaiting_budget=budget_question_state(saved_messages)[1],
+        awaiting_call_time=call_time_question_state(saved_messages)[1],
+        awaiting_additional_info=additional_info_question_state(saved_messages)[1],
+    )
     if explicit_lead:
         existing_name = lead.get("name") or saved_state.get("user_name")
         existing_phone = lead.get("phone") or saved_state.get("user_phone")
@@ -286,6 +145,19 @@ def run_turn(message: str, platform: str, user_id: str) -> str:
         )
         existing_usage = lead.get("expected_usage") or saved_state.get("expected_usage")
         existing_budget = lead.get("budget_range") or saved_state.get("budget_range")
+        existing_preferred_call_time = (
+            lead.get("preferred_call_time")
+            or saved_state.get("preferred_call_time")
+        )
+        existing_destination = (
+            lead.get("destination_country")
+            or saved_state.get("destination_country")
+        )
+        existing_additional_info = (
+            lead.get("additional_info")
+            or saved_state.get("additional_info")
+        )
+        existing_country = lead.get("country") or saved_state.get("country")
 
         merged_name = explicit_lead.get("name") or existing_name
         merged_phone = explicit_lead.get("phone") or existing_phone
@@ -295,7 +167,32 @@ def run_turn(message: str, platform: str, user_id: str) -> str:
         merged_company = explicit_lead.get("company_name") or existing_company
         merged_usage = explicit_lead.get("expected_usage") or existing_usage
         merged_budget = explicit_lead.get("budget_range") or existing_budget
-        merged_interest = explicit_lead.get("product_interest") or lead.get("product_interest")
+        merged_preferred_call_time = (
+            explicit_lead.get("preferred_call_time")
+            or existing_preferred_call_time
+        )
+        stored_interest = lead.get("product_interest")
+        if not has_product_interest(stored_interest):
+            stored_interest = None
+        captured_interest = explicit_lead.get("product_interest")
+        if not has_product_interest(captured_interest):
+            captured_interest = None
+        saved_interest = saved_state.get("product_interest")
+        if not has_product_interest(saved_interest):
+            saved_interest = None
+        merged_interest = (
+            captured_interest
+            or stored_interest
+            or saved_interest
+            or explicit_lead.get("product_interest")
+        )
+        merged_destination = (
+            explicit_lead.get("destination_country") or existing_destination
+        )
+        merged_additional_info = (
+            explicit_lead.get("additional_info") or existing_additional_info
+        )
+        merged_country = explicit_lead.get("country") or existing_country
 
         classification = classify_lead(
             platform=platform,
@@ -305,7 +202,12 @@ def run_turn(message: str, platform: str, user_id: str) -> str:
             company_name=merged_company,
             expected_usage=merged_usage,
             budget_range=merged_budget,
-            product_interest=merged_interest,
+            preferred_call_time=merged_preferred_call_time,
+            product_interest=merged_interest or GENERAL_INQUIRY,
+            country=merged_country,
+            destination_country=merged_destination,
+            additional_info=merged_additional_info,
+            callback_requested=explicit_lead.get("callback_requested"),
             message_count=len(saved_state.get("messages", [])) + 1,
         )
         try:
@@ -316,20 +218,56 @@ def run_turn(message: str, platform: str, user_id: str) -> str:
                 phone=merged_phone,
                 email=merged_email,
                 company_name=merged_company,
-                product_interest=merged_interest,
+                product_interest=merged_interest or GENERAL_INQUIRY,
                 use_case=explicit_lead.get("use_case"),
-                country=explicit_lead.get("country"),
+                country=merged_country,
+                destination_country=merged_destination,
+                additional_info=merged_additional_info,
                 expected_usage=merged_usage,
                 budget_range=merged_budget,
-                notes="NourDoc sales inquiry; details captured from the user.",
+                preferred_call_time=merged_preferred_call_time,
+                notes=merged_additional_info,
                 stage=classification["stage"],
                 score=classification["score"],
-                callback_requested=False,
+                callback_requested=explicit_lead.get("callback_requested"),
                 conversation_messages=saved_state.get("messages", []),
             )
         except Exception:
-            logger.exception("Could not incrementally save NourDoc lead")
+            logger.exception("Could not incrementally save Tashfeen inquiry")
 
+    state_interest = next(
+        (
+            interest
+            for interest in (
+                explicit_lead.get("product_interest"),
+                lead.get("product_interest"),
+                saved_state.get("product_interest"),
+            )
+            if has_product_interest(interest)
+        ),
+        None,
+    )
+    existing_interest = next(
+        (
+            interest
+            for interest in (
+                lead.get("product_interest"),
+                saved_state.get("product_interest"),
+            )
+            if has_product_interest(interest)
+        ),
+        None,
+    )
+    lead_complete_before_turn = bool(
+        (lead.get("name") or saved_state.get("user_name"))
+        and (
+            lead.get("phone")
+            or saved_state.get("user_phone")
+            or (user_id if platform == "whatsapp" else None)
+        )
+        and (lead.get("destination_country") or saved_state.get("destination_country"))
+        and existing_interest
+    )
     input_state = {
         "messages": [HumanMessage(content=message)],
         "platform": platform,
@@ -347,10 +285,26 @@ def run_turn(message: str, platform: str, user_id: str) -> str:
         "company_name": explicit_lead.get("company_name") or lead.get("company_name") or saved_state.get("company_name"),
         "clinic_hospital_name": explicit_lead.get("company_name") or lead.get("clinic_hospital_name") or saved_state.get("clinic_hospital_name"),
         "country": explicit_lead.get("country") or lead.get("country") or saved_state.get("country"),
-        "product_interest": explicit_lead.get("product_interest") or lead.get("product_interest") or saved_state.get("product_interest"),
+        "destination_country": (
+            explicit_lead.get("destination_country")
+            or lead.get("destination_country")
+            or saved_state.get("destination_country")
+        ),
+        "product_interest": state_interest,
         "use_case": explicit_lead.get("use_case") or lead.get("use_case") or saved_state.get("use_case"),
+        "additional_info": (
+            explicit_lead.get("additional_info")
+            or lead.get("additional_info")
+            or saved_state.get("additional_info")
+        ),
         "expected_usage": explicit_lead.get("expected_usage") or lead.get("expected_usage") or saved_state.get("expected_usage"),
         "budget_range": explicit_lead.get("budget_range") or lead.get("budget_range") or saved_state.get("budget_range"),
+        "preferred_call_time": (
+            explicit_lead.get("preferred_call_time")
+            or lead.get("preferred_call_time")
+            or saved_state.get("preferred_call_time")
+        ),
+        "lead_complete_before_turn": lead_complete_before_turn,
         "handoff_requested": bool(lead.get("handoff_requested", False)),
         "handoff_reason": lead.get("handoff_reason"),
         "intro_sent": bool(saved_state.get("intro_sent", False)),
@@ -362,5 +316,56 @@ def run_turn(message: str, platform: str, user_id: str) -> str:
     if not isinstance(answer, str):
         answer = str(answer)
     final_state = _compiled_graph.get_state(config).values
+    if (
+        classify_user_intent(message)
+        in {"tashfeen_support", "tashfeen_consultation"}
+        and not get_lead(user_id, platform)
+    ):
+        destination = final_state.get("destination_country")
+        interest = (
+            final_state.get("product_interest")
+            if has_product_interest(final_state.get("product_interest"))
+            else GENERAL_INQUIRY
+        )
+        classification = classify_lead(
+            platform=platform,
+            name=final_state.get("user_name"),
+            phone=final_state.get("user_phone"),
+            email=final_state.get("user_email"),
+            company_name=final_state.get("company_name"),
+            country=final_state.get("country"),
+            destination_country=destination,
+            product_interest=interest,
+            use_case=final_state.get("use_case"),
+            expected_usage=final_state.get("expected_usage"),
+            budget_range=final_state.get("budget_range"),
+            preferred_call_time=final_state.get("preferred_call_time"),
+            additional_info=final_state.get("additional_info"),
+            callback_requested=bool(final_state.get("callback_requested", False)),
+            message_count=len(final_state.get("messages", [])),
+        )
+        try:
+            upsert_lead(
+                user_id=user_id,
+                platform=platform,
+                name=final_state.get("user_name"),
+                phone=final_state.get("user_phone"),
+                email=final_state.get("user_email"),
+                company_name=final_state.get("company_name"),
+                country=final_state.get("country"),
+                destination_country=destination,
+                product_interest=interest,
+                use_case=final_state.get("use_case"),
+                additional_info=final_state.get("additional_info"),
+                expected_usage=final_state.get("expected_usage"),
+                budget_range=final_state.get("budget_range"),
+                preferred_call_time=final_state.get("preferred_call_time"),
+                callback_requested=bool(final_state.get("callback_requested", False)),
+                stage=classification["stage"],
+                score=classification["score"],
+                conversation_messages=final_state.get("messages", []),
+            )
+        except Exception:
+            logger.exception("Could not create an initial Tashfeen inquiry record")
     update_lead_summary(user_id, platform, final_state.get("messages", []))
     return answer

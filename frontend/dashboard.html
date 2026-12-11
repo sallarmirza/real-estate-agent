@@ -3,190 +3,655 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>NourDoc Live Lead Dashboard</title>
+  <meta name="theme-color" content="#f5f7f8">
+  <title>Tashfeen | Live Inquiry Dashboard</title>
   <style>
     :root {
-      --navy: #172b4d;
-      --green: #13a66b;
-      --green-soft: #eaf7f1;
-      --blue-soft: #edf5ff;
-      --amber-soft: #fff6df;
-      --red-soft: #ffeded;
-      --line: #e7edf5;
-      --muted: #65758b;
-      --white: #fff;
-      --shadow: 0 12px 34px rgba(23, 43, 77, .08);
+      color-scheme: light;
+      --ink: #172b3a;
+      --muted: #71808c;
+      --line: #e6ebed;
+      --surface: #fff;
+      --canvas: #f5f7f8;
+      --green: #167c5a;
+      --green-dark: #116348;
+      --green-soft: #e8f4ef;
+      --amber: #9a6715;
+      --amber-soft: #fbf2df;
+      --red: #a53d3d;
+      --red-soft: #faeaea;
+      --blue-soft: #edf3f7;
+      --shadow: 0 2px 8px rgba(28, 48, 61, .035), 0 12px 30px rgba(28, 48, 61, .035);
+      font-family: Inter, "Segoe UI", Arial, sans-serif;
     }
+
     * { box-sizing: border-box; }
+
     body {
+      min-width: 320px;
       margin: 0;
-      font-family: Inter, Arial, sans-serif;
-      background: #f4f7fb;
-      color: var(--navy);
+      background: var(--canvas);
+      color: var(--ink);
+      font-size: 14px;
+      -webkit-font-smoothing: antialiased;
     }
+
+    button, input { font: inherit; }
+
     .topbar {
-      height: 70px;
-      padding: 0 28px;
-      background: var(--white);
-      border-bottom: 1px solid var(--line);
+      height: 68px;
+      padding: 0 clamp(18px, 4vw, 56px);
       display: flex;
       align-items: center;
       justify-content: space-between;
+      background: var(--surface);
+      border-bottom: 1px solid var(--line);
     }
-    .brand { display: flex; align-items: center; gap: 12px; font-weight: 800; font-size: 20px; }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 11px;
+      color: var(--ink);
+      text-decoration: none;
+    }
+
     .brand-mark {
-      width: 38px; height: 38px; border-radius: 10px;
-      background: linear-gradient(135deg, #13a66b, #7ec8a8);
-      color: white; display: grid; place-items: center;
-      font-size: 19px;
+      width: 36px;
+      height: 36px;
+      display: grid;
+      place-items: center;
+      border-radius: 11px;
+      background: var(--green);
+      color: #fff;
+      font-family: Georgia, serif;
+      font-size: 21px;
+      font-weight: 700;
     }
-    .live-status { display: flex; align-items: center; gap: 8px; color: #49705f; font-size: 13px; }
+
+    .brand-copy { display: grid; gap: 2px; }
+    .brand-name { font-size: 14px; font-weight: 750; letter-spacing: .01em; }
+    .brand-subtitle { color: var(--muted); font-size: 10px; letter-spacing: .11em; }
+
+    .live-status {
+      min-height: 34px;
+      display: inline-flex;
+      align-items: center;
+      gap: 9px;
+      padding: 0 12px;
+      border: 1px solid var(--line);
+      border-radius: 999px;
+      background: #fff;
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 650;
+    }
+
     .live-dot {
-      width: 9px; height: 9px; border-radius: 50%; background: #24bd78;
-      box-shadow: 0 0 0 5px rgba(36,189,120,.12);
+      width: 8px;
+      height: 8px;
+      flex: 0 0 auto;
+      border-radius: 50%;
+      background: #e0a13c;
+      box-shadow: 0 0 0 3px rgba(224, 161, 60, .12);
     }
-    .shell { max-width: 1500px; margin: 0 auto; padding: 26px 28px 40px; }
-    .heading { display: flex; justify-content: space-between; align-items: end; margin-bottom: 20px; }
-    .heading h1 { margin: 0 0 6px; font-size: 28px; }
-    .heading p { margin: 0; color: var(--muted); }
-    .platform-tabs { display: flex; gap: 8px; }
-    .tab {
-      border: 1px solid var(--line); background: var(--white); color: var(--navy);
-      border-radius: 9px; padding: 9px 14px; cursor: pointer; font-weight: 700;
+
+    .live-status.is-live { color: var(--green-dark); }
+    .live-status.is-live .live-dot {
+      background: #26a576;
+      box-shadow: 0 0 0 3px rgba(38, 165, 118, .13);
     }
-    .tab.active { background: var(--navy); color: white; border-color: var(--navy); }
-    .cards { display: grid; grid-template-columns: repeat(5, minmax(150px, 1fr)); gap: 14px; margin-bottom: 18px; }
-    .card {
-      background: var(--white); border: 1px solid var(--line); border-radius: 14px;
-      padding: 18px; box-shadow: var(--shadow); min-height: 112px;
+    .live-status.is-error { color: var(--red); }
+    .live-status.is-error .live-dot {
+      background: #d35e5e;
+      box-shadow: 0 0 0 3px rgba(211, 94, 94, .13);
     }
-    .card-label { color: var(--muted); font-size: 12px; text-transform: uppercase; letter-spacing: .08em; }
-    .card-value { margin-top: 12px; font-size: 31px; font-weight: 850; }
-    .card:nth-child(1) { background: linear-gradient(135deg, #fff, var(--blue-soft)); }
-    .card:nth-child(2) { background: linear-gradient(135deg, #fff, var(--green-soft)); }
-    .card:nth-child(3) { background: linear-gradient(135deg, #fff, var(--amber-soft)); }
-    .card:nth-child(4) { background: linear-gradient(135deg, #fff, var(--red-soft)); }
-    .grid { display: grid; grid-template-columns: 1.7fr .8fr; gap: 18px; }
-    .panel { background: var(--white); border: 1px solid var(--line); border-radius: 14px; box-shadow: var(--shadow); }
-    .panel-header { padding: 16px 18px; border-bottom: 1px solid var(--line); display:flex; justify-content:space-between; align-items:center; }
-    .panel-header h2 { margin:0; font-size:16px; }
-    .updated { color: var(--muted); font-size:12px; }
-    .table-wrap { overflow:auto; max-height: 520px; }
-    table { width:100%; border-collapse:collapse; }
-    th, td { text-align:left; padding:13px 12px; border-bottom:1px solid #edf1f6; font-size:13px; white-space:nowrap; }
-    th { position:sticky; top:0; background:#fbfcfe; color:var(--muted); z-index:1; }
-    th:nth-child(1), td:nth-child(1) {
-      position: sticky;
-      left: 0;
-      z-index: 3;
-      min-width: 105px;
-      background: var(--white);
+
+    .shell {
+      width: min(1540px, 100%);
+      margin: 0 auto;
+      padding: 34px clamp(18px, 4vw, 56px) 48px;
     }
-    th:nth-child(2), td:nth-child(2) {
-      position: sticky;
-      left: 105px;
-      z-index: 3;
-      min-width: 135px;
-      background: var(--white);
+
+    .page-heading {
+      display: flex;
+      align-items: flex-end;
+      justify-content: space-between;
+      gap: 24px;
+      margin-bottom: 25px;
     }
-    th:nth-child(3), td:nth-child(3) {
-      position: sticky;
-      left: 240px;
-      z-index: 3;
-      min-width: 180px;
-      background: var(--white);
+
+    .eyebrow {
+      margin: 0 0 8px;
+      color: var(--green);
+      font-size: 10px;
+      font-weight: 800;
+      letter-spacing: .14em;
+      text-transform: uppercase;
     }
-    th:nth-child(1), th:nth-child(2), th:nth-child(3) {
-      z-index: 5;
-      background: #fbfcfe;
+
+    h1 {
+      margin: 0;
+      font-size: clamp(25px, 3vw, 32px);
+      font-weight: 720;
+      letter-spacing: -.035em;
     }
-    .summary-cell {
-      min-width: 330px;
-      max-width: 330px;
-      width: 330px;
-      white-space: normal;
+
+    .page-description {
+      margin: 8px 0 0;
+      color: var(--muted);
+      font-size: 14px;
     }
-    .summary-preview {
-      display: -webkit-box;
-      min-width: 330px;
-      max-width: 330px;
+
+    .cards {
+      display: grid;
+      grid-template-columns: repeat(5, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 20px;
+    }
+
+    .metric {
+      min-height: 116px;
+      padding: 17px 18px 15px;
+      border: 1px solid var(--line);
+      border-radius: 13px;
+      background: var(--surface);
+      box-shadow: var(--shadow);
+    }
+
+    .metric-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .metric-label {
+      color: var(--muted);
+      font-size: 12px;
+      font-weight: 600;
+    }
+
+    .metric-mark {
+      width: 27px;
+      height: 27px;
+      display: grid;
+      place-items: center;
+      border-radius: 8px;
+      background: var(--blue-soft);
+      color: #547081;
+      font-size: 12px;
+      font-weight: 800;
+    }
+
+    .metric:nth-child(3) .metric-mark { background: var(--green-soft); color: var(--green); }
+    .metric:nth-child(4) .metric-mark { background: var(--amber-soft); color: var(--amber); }
+    .metric-value {
+      margin-top: 12px;
+      font-size: 29px;
+      font-weight: 740;
+      letter-spacing: -.04em;
+      line-height: 1;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .panel {
       overflow: hidden;
-      -webkit-line-clamp: 2;
-      -webkit-box-orient: vertical;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--surface);
+      box-shadow: var(--shadow);
+    }
+
+    .panel-heading {
+      min-height: 74px;
+      padding: 17px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 18px;
+      border-bottom: 1px solid var(--line);
+    }
+
+    .panel-heading h2 {
+      margin: 0;
+      font-size: 15px;
+      font-weight: 720;
+      letter-spacing: -.01em;
+    }
+
+    .panel-heading p {
+      margin: 5px 0 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    .lead-count, .updated {
+      color: var(--muted);
+      font-size: 12px;
+      white-space: nowrap;
+    }
+
+    .toolbar {
+      min-height: 62px;
+      padding: 12px 20px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      border-bottom: 1px solid var(--line);
+      background: #fcfdfd;
+    }
+
+    .platform-tabs {
+      display: flex;
+      align-items: center;
+      gap: 5px;
+      overflow-x: auto;
+      scrollbar-width: none;
+    }
+
+    .platform-tabs::-webkit-scrollbar { display: none; }
+
+    .tab {
+      min-height: 34px;
+      padding: 0 12px;
+      border: 1px solid transparent;
+      border-radius: 8px;
+      background: transparent;
+      color: #64737e;
+      cursor: pointer;
+      font-size: 12px;
+      font-weight: 650;
+      white-space: nowrap;
+      transition: background .15s ease, color .15s ease, border-color .15s ease;
+    }
+
+    .tab:hover { background: #f1f5f4; color: var(--ink); }
+    .tab.active {
+      border-color: #dbeae3;
+      background: var(--green-soft);
+      color: var(--green-dark);
+    }
+    .tab:focus-visible, .search-input:focus-visible {
+      outline: 3px solid rgba(22, 124, 90, .22);
+      outline-offset: 2px;
+    }
+
+    .search-wrap {
+      position: relative;
+      width: min(280px, 40vw);
+      flex: 0 0 auto;
+    }
+
+    .search-icon {
+      position: absolute;
+      top: 50%;
+      left: 12px;
+      color: #87949d;
+      font-size: 15px;
+      transform: translateY(-52%);
+      pointer-events: none;
+    }
+
+    .search-input {
+      width: 100%;
+      height: 36px;
+      padding: 0 12px 0 34px;
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: #fff;
+      color: var(--ink);
+      font-size: 12px;
+    }
+
+    .search-input::placeholder { color: #9aa5ac; }
+
+    .table-wrap {
+      max-height: 590px;
+      overflow: auto;
+      scrollbar-color: #cbd4d8 transparent;
+      scrollbar-width: thin;
+    }
+
+    table {
+      width: 100%;
+      min-width: 1640px;
+      border-collapse: separate;
+      border-spacing: 0;
+    }
+
+    th, td {
+      padding: 13px 15px;
+      border-bottom: 1px solid #edf0f1;
+      text-align: left;
+      vertical-align: middle;
+    }
+
+    th {
+      position: sticky;
+      top: 0;
+      z-index: 1;
+      background: #f8faf9;
+      color: #72808a;
+      font-size: 10px;
+      font-weight: 750;
+      letter-spacing: .075em;
+      text-transform: uppercase;
+      white-space: nowrap;
+    }
+
+    td {
+      color: #344651;
+      font-size: 12px;
+    }
+
+    tbody tr { transition: background .12s ease; }
+    tbody tr:hover { background: #fafcfb; }
+    tbody tr:last-child td { border-bottom: 0; }
+
+    .contact-name {
+      display: block;
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 700;
+    }
+
+    .contact-email {
+      display: block;
+      max-width: 185px;
+      margin-top: 4px;
+      overflow: hidden;
+      color: var(--muted);
+      font-size: 11px;
+      text-overflow: ellipsis;
+    }
+
+    .muted-value { color: #a4afb5; }
+
+    .channel {
+      display: inline-flex;
+      align-items: center;
+      min-height: 23px;
+      padding: 0 8px;
+      border: 1px solid #e8edef;
+      border-radius: 999px;
+      background: #f7f9fa;
+      color: #5a6c76;
+      font-size: 10px;
+      font-weight: 700;
+    }
+
+    .detail-cell {
+      width: 220px;
+      max-width: 220px;
       white-space: normal;
-      color: #44566e;
-      line-height: 1.35;
+      line-height: 1.45;
+    }
+
+    .detail-text {
+      display: -webkit-box;
+      overflow: hidden;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
       word-break: break-word;
     }
-    .stage { display:inline-block; border-radius:999px; padding:5px 8px; background:#eef3f8; font-size:11px; font-weight:800; }
-    .stage.qualified { background:#daf4e6; color:#147548; }
-    .stage.handoff { background:#ffe4e4; color:#9d3434; }
-    .empty { padding:34px; text-align:center; color:var(--muted); }
-    .engagement { padding:12px 18px 18px; }
-    .bucket { display:grid; grid-template-columns:1fr auto; gap:8px; padding:10px 0; border-bottom:1px solid #edf1f6; font-size:13px; }
-    .bucket:last-child { border-bottom:0; }
-    .bucket strong { color:var(--navy); }
-    @media (max-width: 1100px) {
-      .cards { grid-template-columns: repeat(3, 1fr); }
-      .grid { grid-template-columns:1fr; }
+
+    .summary-cell {
+      width: 420px;
+      max-width: 420px;
+      white-space: normal;
+      vertical-align: top;
+      line-height: 1.4;
     }
+
+    .summary-list {
+      max-height: 190px;
+      overflow-y: auto;
+      margin: 0;
+      padding-left: 18px;
+      scrollbar-color: #cbd4d8 transparent;
+      scrollbar-width: thin;
+    }
+
+    .summary-list li {
+      padding-left: 2px;
+      word-break: break-word;
+    }
+
+    .summary-list li + li { margin-top: 4px; }
+
+    .stage {
+      display: inline-flex;
+      align-items: center;
+      min-height: 23px;
+      padding: 0 8px;
+      border-radius: 999px;
+      background: #edf1f3;
+      color: #65747c;
+      font-size: 10px;
+      font-weight: 750;
+      white-space: nowrap;
+    }
+
+    .stage.qualified { background: var(--green-soft); color: var(--green-dark); }
+    .stage.handoff { background: var(--red-soft); color: var(--red); }
+    .score { font-weight: 700; font-variant-numeric: tabular-nums; }
+    .updated-cell { color: var(--muted); font-size: 11px; white-space: nowrap; }
+
+    .empty {
+      padding: 48px 20px;
+      color: var(--muted);
+      text-align: center;
+    }
+
+    .empty-title {
+      display: block;
+      margin-bottom: 5px;
+      color: var(--ink);
+      font-size: 13px;
+      font-weight: 700;
+    }
+
+    .engagement-panel { margin-top: 18px; }
+
+    .engagement-grid {
+      padding: 18px 20px 20px;
+      display: grid;
+      grid-template-columns: repeat(4, minmax(0, 1fr));
+      gap: 22px;
+    }
+
+    .bucket { min-width: 0; }
+    .bucket-top {
+      margin-bottom: 10px;
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 12px;
+    }
+
+    .bucket-label {
+      color: #435661;
+      font-size: 12px;
+      font-weight: 650;
+    }
+
+    .bucket-detail {
+      display: block;
+      margin-top: 5px;
+      color: var(--muted);
+      font-size: 10px;
+    }
+
+    .bucket-percent {
+      color: var(--ink);
+      font-size: 12px;
+      font-weight: 750;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .progress-track {
+      height: 6px;
+      overflow: hidden;
+      border-radius: 999px;
+      background: #edf1f1;
+    }
+
+    .progress-fill {
+      height: 100%;
+      border-radius: inherit;
+      background: #74b79c;
+      transition: width .25s ease;
+    }
+
+    .engagement-empty {
+      grid-column: 1 / -1;
+      padding: 12px 0;
+      color: var(--muted);
+      font-size: 12px;
+    }
+
+    @media (max-width: 1050px) {
+      .cards { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+      .engagement-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    }
+
     @media (max-width: 650px) {
-      .topbar { padding:0 16px; }
-      .shell { padding:20px 16px; }
-      .heading { align-items:start; flex-direction:column; gap:14px; }
-      .cards { grid-template-columns: repeat(2, 1fr); }
+      .topbar { height: 62px; padding: 0 16px; }
+      .brand-mark { width: 33px; height: 33px; }
+      .brand-name { font-size: 12px; }
+      .brand-subtitle { font-size: 9px; }
+      .live-status { min-height: 31px; padding: 0 9px; font-size: 11px; }
+      .shell { padding: 25px 14px 32px; }
+      .page-heading { align-items: flex-start; flex-direction: column; gap: 15px; }
+      .cards { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+      .metric { min-height: 100px; padding: 14px; }
+      .metric-label { font-size: 11px; }
+      .metric-value { margin-top: 11px; font-size: 25px; }
+      .metric-mark { width: 24px; height: 24px; }
+      .panel-heading { min-height: 68px; padding: 15px; }
+      .toolbar { align-items: stretch; flex-direction: column; padding: 12px 14px; }
+      .platform-tabs { width: 100%; }
+      .tab { padding: 0 10px; }
+      .search-wrap { width: 100%; }
+      .table-wrap { max-height: 520px; }
+      .engagement-grid { grid-template-columns: 1fr; gap: 18px; padding: 16px; }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      *, *::before, *::after {
+        scroll-behavior: auto !important;
+        transition-duration: .01ms !important;
+      }
     }
   </style>
 </head>
 <body>
   <header class="topbar">
-    <div class="brand"><span class="brand-mark">N</span><span>NourDoc</span></div>
-    <div class="live-status"><span class="live-dot"></span><span id="connectionText">Connecting live updates...</span></div>
-  </header>
-  <main class="shell">
-    <div class="heading">
-      <div>
-        <h1>Live Opportunity Dashboard</h1>
-        <p>Real-time NourDoc conversations and qualified leads</p>
-      </div>
-      <div class="platform-tabs" id="platformTabs">
-        <button class="tab active" data-platform="">All channels</button>
-        <button class="tab" data-platform="web">Web</button>
-        <button class="tab" data-platform="whatsapp">WhatsApp</button>
-        <button class="tab" data-platform="messenger">Messenger</button>
-      </div>
+    <a class="brand" href="/dashboard" aria-label="Tashfeen Immigration Solutions dashboard">
+      <span class="brand-mark" aria-hidden="true">T</span>
+      <span class="brand-copy">
+        <span class="brand-name">Tashfeen</span>
+        <span class="brand-subtitle">IMMIGRATION SOLUTIONS</span>
+      </span>
+    </a>
+    <div class="live-status" id="liveStatus" role="status" aria-live="polite">
+      <span class="live-dot" aria-hidden="true"></span>
+      <span id="connectionText">Connecting to live updates</span>
     </div>
+  </header>
 
-    <section class="cards">
-      <div class="card"><div class="card-label">Total Leads</div><div class="card-value" id="totalLeads">0</div></div>
-      <div class="card"><div class="card-label">Engaged Users</div><div class="card-value" id="engagedUsers">0</div></div>
-      <div class="card"><div class="card-label">Qualified Leads</div><div class="card-value" id="qualifiedLeads">0</div></div>
-      <div class="card"><div class="card-label">Human Handoffs</div><div class="card-value" id="handoffs">0</div></div>
-      <div class="card"><div class="card-label">Messages</div><div class="card-value" id="messages">0</div></div>
+  <main class="shell">
+    <section class="page-heading" aria-labelledby="pageTitle">
+      <div>
+        <p class="eyebrow">Inquiry management</p>
+        <h1 id="pageTitle">Lead overview</h1>
+        <p class="page-description">A clear view of new immigration inquiries across your channels.</p>
+      </div>
+      <span class="updated" id="updatedText">Waiting for data</span>
     </section>
 
-    <section class="grid">
-      <div class="panel">
-        <div class="panel-header">
-          <h2>Live Inquiries</h2>
-          <span class="updated" id="updatedText">Waiting for data</span>
+    <section class="cards" aria-label="Inquiry metrics">
+      <article class="metric">
+        <div class="metric-top"><span class="metric-label">Total leads</span><span class="metric-mark" aria-hidden="true">L</span></div>
+        <div class="metric-value" id="totalLeads">0</div>
+      </article>
+      <article class="metric">
+        <div class="metric-top"><span class="metric-label">Engaged users</span><span class="metric-mark" aria-hidden="true">U</span></div>
+        <div class="metric-value" id="engagedUsers">0</div>
+      </article>
+      <article class="metric">
+        <div class="metric-top"><span class="metric-label">Qualified leads</span><span class="metric-mark" aria-hidden="true">Q</span></div>
+        <div class="metric-value" id="qualifiedLeads">0</div>
+      </article>
+      <article class="metric">
+        <div class="metric-top"><span class="metric-label">Human follow-ups</span><span class="metric-mark" aria-hidden="true">↗</span></div>
+        <div class="metric-value" id="handoffs">0</div>
+      </article>
+      <article class="metric">
+        <div class="metric-top"><span class="metric-label">Messages</span><span class="metric-mark" aria-hidden="true">M</span></div>
+        <div class="metric-value" id="messages">0</div>
+      </article>
+    </section>
+
+    <section class="panel" aria-labelledby="inquiriesTitle">
+      <div class="panel-heading">
+        <div>
+          <h2 id="inquiriesTitle">Live inquiries</h2>
+          <p>Lead details and a live conversation summary update as people chat.</p>
         </div>
-        <div class="table-wrap">
-          <table>
-            <thead>
-              <tr>
-                <th>Name</th><th>Phone</th><th>Email</th><th>Channel</th><th>Clinic / Hospital</th><th>Usage</th>
-                <th>Budget</th><th>Interest</th><th>Summary</th><th>Stage</th><th>Score</th><th>Updated</th>
-              </tr>
-            </thead>
-            <tbody id="leadsBody"></tbody>
-          </table>
-        </div>
+        <span class="lead-count" id="leadCount">0 inquiries</span>
       </div>
 
-      <div class="panel">
-        <div class="panel-header"><h2>Engagement</h2><span class="updated" id="engagementUpdated">Live</span></div>
-        <div class="engagement" id="engagementBody"></div>
+      <div class="toolbar">
+        <div class="platform-tabs" id="platformTabs" role="group" aria-label="Filter inquiries by channel">
+          <button class="tab active" type="button" data-platform="" aria-pressed="true">All channels</button>
+          <button class="tab" type="button" data-platform="web" aria-pressed="false">Web</button>
+          <button class="tab" type="button" data-platform="whatsapp" aria-pressed="false">WhatsApp</button>
+          <button class="tab" type="button" data-platform="messenger" aria-pressed="false">Messenger</button>
+        </div>
+        <label class="search-wrap">
+          <span class="search-icon" aria-hidden="true">⌕</span>
+          <input class="search-input" id="leadSearch" type="search" placeholder="Search leads..." autocomplete="off">
+        </label>
+      </div>
+
+      <div class="table-wrap">
+        <table>
+          <thead>
+            <tr>
+              <th scope="col">Name</th>
+              <th scope="col">Phone</th>
+              <th scope="col">Channel</th>
+              <th scope="col">Destination</th>
+              <th scope="col">Visa / immigration type</th>
+              <th scope="col">Budget</th>
+              <th scope="col">Preferred calling time</th>
+              <th scope="col">Additional info</th>
+              <th scope="col">Conversation summary</th>
+              <th scope="col">Stage</th>
+              <th scope="col">Score</th>
+              <th scope="col">Updated</th>
+            </tr>
+          </thead>
+          <tbody id="leadsBody">
+            <tr><td class="empty" colspan="12">Loading inquiries...</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </section>
+
+    <section class="panel engagement-panel" aria-labelledby="engagementTitle">
+      <div class="panel-heading">
+        <div>
+          <h2 id="engagementTitle">Conversation engagement</h2>
+          <p>Engagement distribution across active conversations.</p>
+        </div>
+        <span class="updated" id="engagementUpdated">Live</span>
+      </div>
+      <div class="engagement-grid" id="engagementBody">
+        <div class="engagement-empty">Waiting for engagement data...</div>
       </div>
     </section>
   </main>
@@ -194,35 +659,41 @@
   <script>
     let selectedPlatform = "";
     let eventSource = null;
+    let latestPayload = null;
 
     function escapeHtml(value) {
       return String(value ?? "")
         .replaceAll("&", "&amp;")
         .replaceAll("<", "&lt;")
-        .replaceAll(">", "&gt;");
+        .replaceAll(">", "&gt;")
+        .replaceAll('"', "&quot;")
+        .replaceAll("'", "&#39;");
     }
 
     function valueOrDash(value) {
-      return value ? escapeHtml(value) : "<span style='color:#9aa7b7'>-</span>";
+      return value ? escapeHtml(value) : "<span class='muted-value'>—</span>";
     }
 
-    function buildDashboardSummary(lead) {
-      const parts = [];
-      const clinic = lead.clinic_hospital_name || lead.company_name;
-      const interest = lead.product_interest;
-      const usage = lead.expected_usage;
-      const budget = lead.budget_range;
-      const country = lead.country;
-      if (clinic) parts.push(clinic);
-      if (country) parts.push(country);
-      if (interest) parts.push(interest);
-      if (usage) parts.push(usage);
-      if (budget) parts.push("Budget " + budget);
-      if (lead.preferred_call_time) parts.push("Call: " + lead.preferred_call_time);
-      return parts.length ? parts.join(" • ") : "NourDoc inquiry";
+    function setConnection(status) {
+      const liveStatus = document.getElementById("liveStatus");
+      document.getElementById("connectionText").textContent = status;
+      liveStatus.classList.toggle("is-live", status === "Live");
+      liveStatus.classList.toggle("is-error", status === "Reconnecting");
+    }
+
+    function matchesSearch(lead, query) {
+      if (!query) return true;
+      return [
+        lead.name, lead.phone, lead.email, lead.platform,
+        lead.destination_country || lead.country,
+        lead.product_interest, lead.budget_range, lead.preferred_call_time,
+        lead.additional_info,
+        lead.use_case, lead.summary, lead.stage
+      ].some(value => String(value ?? "").toLowerCase().includes(query));
     }
 
     function render(payload) {
+      latestPayload = payload;
       const stats = payload.stats || {};
       document.getElementById("totalLeads").textContent = stats.total_leads ?? 0;
       document.getElementById("engagedUsers").textContent = stats.engaged_users ?? 0;
@@ -230,85 +701,150 @@
       document.getElementById("handoffs").textContent = stats.handoff_requested ?? 0;
       document.getElementById("messages").textContent = stats.total_messages ?? 0;
 
-      const leads = payload.leads || [];
+      const allLeads = payload.leads || [];
+      const query = document.getElementById("leadSearch").value.trim().toLowerCase();
+      const leads = allLeads.filter(lead => matchesSearch(lead, query));
+      document.getElementById("leadCount").textContent =
+        `${leads.length} ${leads.length === 1 ? "inquiry" : "inquiries"}`;
+
       const tbody = document.getElementById("leadsBody");
       if (!leads.length) {
-        tbody.innerHTML = '<tr><td colspan="13" class="empty">No NourDoc inquiries received yet.</td></tr>';
+        const message = query ? "No matching inquiries" : "No inquiries yet";
+        const detail = query
+          ? "Try a different name, phone number, route or destination."
+          : "New immigration leads will appear here as they come in.";
+        tbody.innerHTML = `<tr><td class="empty" colspan="12"><span class="empty-title">${message}</span>${detail}</td></tr>`;
       } else {
         tbody.innerHTML = leads.map(lead => {
           const stage = String(lead.stage || "new").toLowerCase();
-          const stageClass = stage.includes("qualified") ? "qualified" : stage.includes("handoff") ? "handoff" : "";
-          const updated = lead.updated_at ? new Date(lead.updated_at).toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", second:"2-digit"}) : "-";
-          const summary = buildDashboardSummary(lead);
+          const stageClass = stage.includes("qualified")
+            ? "qualified"
+            : stage.includes("handoff")
+              ? "handoff"
+              : "";
+          const name = valueOrDash(lead.name);
+          const email = lead.email
+            ? `<span class="contact-email">${escapeHtml(lead.email)}</span>`
+            : "";
+          const additionalInfo = lead.additional_info || lead.use_case;
+          const summaryPoints = String(lead.summary || "- Summary will appear as the user shares details.")
+            .split(/\r?\n/)
+            .filter(Boolean)
+            .map(point => point.replace(/^\s*(?:[-*•]|\d+[.)])\s*/, ""));
+          const summary = `<ul class="summary-list">${summaryPoints
+            .map(point => `<li>${escapeHtml(point)}</li>`)
+            .join("")}</ul>`;
+          const updated = lead.updated_at
+            ? new Date(lead.updated_at).toLocaleString([], {
+                month: "short", day: "numeric", hour: "2-digit", minute: "2-digit"
+              })
+            : "—";
           return `
             <tr>
-              <td><strong>${valueOrDash(lead.name)}</strong></td>
+              <td><span class="contact-name">${name}</span>${email}</td>
               <td>${valueOrDash(lead.phone)}</td>
-              <td style="max-width:180px; white-space:normal">${valueOrDash(lead.email)}</td>
-              <td>${valueOrDash(lead.platform)}</td>
-              <td>${valueOrDash(lead.clinic_hospital_name || lead.company_name)}</td>
-              <td>${valueOrDash(lead.expected_usage)}</td>
-              <td>${valueOrDash(lead.budget_range)}</td>
+              <td><span class="channel">${valueOrDash(lead.platform)}</span></td>
+              <td>${valueOrDash(lead.destination_country || lead.country)}</td>
               <td>${valueOrDash(lead.product_interest)}</td>
-              <td class="summary-cell" title="${escapeHtml(summary)}">
-                <span class="summary-preview">${valueOrDash(summary)}</span>
+              <td>${valueOrDash(lead.budget_range)}</td>
+              <td>${valueOrDash(lead.preferred_call_time)}</td>
+              <td class="detail-cell" title="${escapeHtml(additionalInfo || "")}">
+                <span class="detail-text">${valueOrDash(additionalInfo)}</span>
               </td>
+              <td class="summary-cell">${summary}</td>
               <td><span class="stage ${stageClass}">${escapeHtml(stage.replaceAll("_", " "))}</span></td>
-              <td>${lead.score ?? 0}</td>
-              <td>${updated}</td>
+              <td class="score">${lead.score ?? 0}</td>
+              <td class="updated-cell">${escapeHtml(updated)}</td>
             </tr>`;
         }).join("");
       }
 
       const engagement = payload.engagement || {};
       const buckets = engagement.buckets || [];
-      document.getElementById("engagementBody").innerHTML = buckets.map(bucket =>
-        `<div class="bucket"><span>${escapeHtml(bucket.label)}<br><small>${bucket.users ?? 0} users · ${bucket.qualified ?? 0} qualified</small></span><strong>${bucket.percentage ?? 0}%</strong></div>`
-      ).join("") || '<div class="empty">No engagement data yet.</div>';
+      document.getElementById("engagementBody").innerHTML = buckets.map(bucket => {
+        const percentage = Math.max(0, Math.min(100, Number(bucket.percentage) || 0));
+        return `
+          <div class="bucket">
+            <div class="bucket-top">
+              <div>
+                <span class="bucket-label">${escapeHtml(bucket.label)}</span>
+                <span class="bucket-detail">${bucket.users ?? 0} users · ${bucket.qualified ?? 0} qualified</span>
+              </div>
+              <span class="bucket-percent">${percentage}%</span>
+            </div>
+            <div class="progress-track" aria-label="${percentage}%">
+              <div class="progress-fill" style="width:${percentage}%"></div>
+            </div>
+          </div>`;
+      }).join("") || '<div class="engagement-empty">No engagement data yet.</div>';
 
+      const now = new Date();
       document.getElementById("updatedText").textContent =
-        "Updated " + new Date().toLocaleTimeString([], {hour:"2-digit", minute:"2-digit", second:"2-digit"});
+        "Updated " + now.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+      document.getElementById("engagementUpdated").textContent =
+        "Updated " + now.toLocaleTimeString([], {hour: "2-digit", minute: "2-digit"});
+    }
+
+    async function fetchJson(url) {
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`Dashboard request failed (${response.status})`);
+      return response.json();
     }
 
     async function poll() {
       try {
         const suffix = selectedPlatform ? "/" + selectedPlatform : "";
         const [stats, leads, engagement] = await Promise.all([
-          fetch("/estate/stats" + suffix).then(r => r.json()),
-          fetch("/estate/leads" + suffix + "?limit=50").then(r => r.json()),
-          fetch("/estate/engagement" + suffix).then(r => r.json())
+          fetchJson("/estate/stats" + suffix),
+          fetchJson("/estate/leads" + suffix + "?limit=50"),
+          fetchJson("/estate/engagement" + suffix)
         ]);
         render({stats, leads, engagement});
-        document.getElementById("connectionText").textContent = "Live";
+        setConnection("Live");
       } catch (error) {
-        document.getElementById("connectionText").textContent = "Reconnecting...";
+        setConnection("Reconnecting");
       }
     }
 
     function connectSSE() {
       if (eventSource) eventSource.close();
-      const suffix = selectedPlatform ? "?platform=" + encodeURIComponent(selectedPlatform) : "";
+      const suffix = selectedPlatform
+        ? "?platform=" + encodeURIComponent(selectedPlatform)
+        : "";
       eventSource = new EventSource("/estate/dashboard/stream" + suffix);
-      eventSource.onopen = () => document.getElementById("connectionText").textContent = "Live";
+      eventSource.onopen = () => setConnection("Live");
       eventSource.onmessage = event => {
-        try { render(JSON.parse(event.data)); } catch (_) {}
+        try {
+          render(JSON.parse(event.data));
+          setConnection("Live");
+        } catch (error) {
+          console.error("Could not display a dashboard update.", error);
+        }
       };
-      eventSource.onerror = () => document.getElementById("connectionText").textContent = "Reconnecting...";
+      eventSource.onerror = () => setConnection("Reconnecting");
     }
 
     document.getElementById("platformTabs").addEventListener("click", event => {
       const button = event.target.closest(".tab");
       if (!button) return;
-      document.querySelectorAll(".tab").forEach(tab => tab.classList.remove("active"));
+      document.querySelectorAll(".tab").forEach(tab => {
+        tab.classList.remove("active");
+        tab.setAttribute("aria-pressed", "false");
+      });
       button.classList.add("active");
+      button.setAttribute("aria-pressed", "true");
       selectedPlatform = button.dataset.platform || "";
       connectSSE();
       poll();
     });
 
+    document.getElementById("leadSearch").addEventListener("input", () => {
+      if (latestPayload) render(latestPayload);
+    });
+
     connectSSE();
     poll();
-    setInterval(poll, 5000);
+    setInterval(poll, 10000);
   </script>
 </body>
 </html>

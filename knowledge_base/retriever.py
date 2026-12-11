@@ -1,4 +1,4 @@
-"""Source-grounded semantic and lexical retrieval for NourDoc information."""
+"""Source-grounded semantic and lexical retrieval for Tashfeen information."""
 
 import logging
 import re
@@ -6,7 +6,7 @@ from typing import List
 
 from langchain_core.documents import Document
 
-from knowledge_base.company_data import CATEGORIZED_INFO, get_company_documents
+from knowledge_base.company_data import SOURCE_NAME, get_company_documents
 from knowledge_base.vector_store import load_vector_store
 
 logger = logging.getLogger(__name__)
@@ -22,14 +22,17 @@ _STOP_WORDS = {
 }
 
 _TOPIC_TERMS = {
-    "pricing": {"price", "pricing", "plan", "plans", "subscription", "subscriptions", "cost", "fee", "fees", "minute", "minutes", "billing", "PKR", "USD"},
-    "trial": {"trial", "free", "extended", "evaluation", "minutes"},
-    "security": {"security", "privacy", "compliance", "encryption", "governance", "TLS", "AES"},
-    "integration": {"integration", "integrations", "EHR", "EMR", "HIMS", "HL7", "FHIR", "API", "connect"},
-    "coding": {"coding", "ICD", "CPT", "billing", "claims", "revenue"},
-    "deployment": {"deployment", "cloud", "on-premises", "hybrid", "infrastructure"},
-    "support": {"support", "contact", "help", "sales", "demo", "email"},
-    "partnership": {"partner", "partnership", "collaboration", "research", "clinical"},
+    "express entry": {"express", "entry", "crs", "comprehensive", "ranking", "system"},
+    "provincial nominee": {"provincial", "nominee", "pnp", "province", "nomination"},
+    "study permit": {"study", "permit", "student", "college", "university"},
+    "work permit": {"work", "permit", "employer", "job", "c11", "business"},
+    "visit visa": {"visit", "visitor", "visa", "trv", "travel"},
+    "super visa": {"super", "visa", "parent", "grandparent"},
+    "spouse sponsorship": {"spouse", "sponsorship", "partner", "family"},
+    "judicial review": {"judicial", "review", "refusal", "federal", "court"},
+    "gcms notes": {"gcms", "notes", "refusal", "officer", "reasons"},
+    "start-up denmark": {"start", "denmark", "founder", "startup", "business"},
+    "consultation": {"consultation", "assessment", "appointment", "contact", "lawyer"},
 }
 
 
@@ -78,7 +81,13 @@ def retrieve_documents(query: str, top_k: int = 12) -> List[Document]:
     for document in source_documents:
         key = _document_key(document)
         content_tokens = _tokens(
-            document.page_content + " " + str(document.metadata.get("category", ""))
+            " ".join(
+                (
+                    document.page_content,
+                    str(document.metadata.get("category", "")),
+                    str(document.metadata.get("page_title", "")),
+                )
+            )
         )
         matches = expanded_terms.intersection(content_tokens)
         if not matches:
@@ -94,6 +103,8 @@ def retrieve_documents(query: str, top_k: int = 12) -> List[Document]:
 
     semantic = _store.similarity_search(query, k=max(top_k * 3, 24))
     for rank, chunk in enumerate(semantic):
+        if chunk.metadata.get("source") != SOURCE_NAME:
+            continue
         source = by_key.get(_document_key(chunk))
         if source is None:
             chunk_text = chunk.page_content.strip().casefold()
@@ -107,7 +118,7 @@ def retrieve_documents(query: str, top_k: int = 12) -> List[Document]:
             )
         if source is None:
             logger.warning(
-                "Could not map semantic NourDoc chunk to source record: category=%s",
+                "Could not map semantic Tashfeen chunk to source record: category=%s",
                 chunk.metadata.get("category"),
             )
             continue
@@ -124,9 +135,9 @@ def retrieve_documents(query: str, top_k: int = 12) -> List[Document]:
 def format_context(documents: List[Document]) -> str:
     """Format retrieved facts with their source topic for transparent grounding."""
     if not documents:
-        return "No matching NourDoc source records were found."
+        return "No matching Tashfeen source records were found."
     return "\n".join(
-        f"[{document.metadata.get('category', 'NourDoc information')}] "
+        f"[{document.metadata.get('category', 'Tashfeen information')}] "
         f"{document.page_content}"
         for document in documents
     )
