@@ -3,8 +3,8 @@
 This is intentionally separate from short_term_memory.py:
 - short_term_memory (LangGraph's PostgresSaver checkpointer) = "what did
   we say to each other" -- the raw conversation.
-- long_term_memory (this file)  = "who is this person, structurally" --
-  name, phone, budget, stage, etc. A real CRM table.
+- long_term_memory (this file)  = NourDoc follow-up inquiries: contact
+  details, company, country, product interest and use case.
 
 Uses a single shared connection pool (psycopg_pool) rather than opening a
 new connection per call, since this runs inside a request-serving app.
@@ -21,7 +21,6 @@ from psycopg_pool import ConnectionPool
 
 from lead_intelligence.lead_scoring import (
     REQUIRED_CONTACT_FIELDS,
-    STAGE_QUALIFIED_READY_FOR_CALL,
 )
 
 DATABASE_URL = os.getenv(
@@ -54,6 +53,13 @@ CREATE TABLE IF NOT EXISTS leads (
     created_at            TIMESTAMPTZ NOT NULL,
     updated_at             TIMESTAMPTZ NOT NULL,
     summary               TEXT,
+    company_name          TEXT,
+    country               TEXT,
+    product_interest      TEXT,
+    use_case              TEXT,
+    callback_requested    BOOLEAN NOT NULL DEFAULT FALSE,
+    clinic_hospital_name  TEXT,
+    expected_usage        TEXT,
     PRIMARY KEY (user_id, platform)
 );
 CREATE INDEX IF NOT EXISTS idx_leads_stage ON leads (stage);
@@ -61,6 +67,13 @@ ALTER TABLE leads ADD COLUMN IF NOT EXISTS contact_reported_at TIMESTAMPTZ;
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS site_visit_answered BOOLEAN NOT NULL DEFAULT FALSE;
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS final_stage_reported_at TIMESTAMPTZ;
 ALTER TABLE leads ADD COLUMN IF NOT EXISTS summary TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS company_name TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS country TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS product_interest TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS use_case TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS callback_requested BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS clinic_hospital_name TEXT;
+ALTER TABLE leads ADD COLUMN IF NOT EXISTS expected_usage TEXT;
 CREATE TABLE IF NOT EXISTS user_activity (
     user_id          TEXT NOT NULL,
     platform         TEXT NOT NULL,
@@ -125,12 +138,13 @@ def close_pool() -> None:
 
 
 def get_lead(user_id: str, platform: str) -> Optional[dict]:
-    """Fetch a stored lead record, or None if this person is brand new."""
+    """Fetch a NourDoc inquiry, excluding records from the previous assistant."""
     pool = _get_pool()
     with pool.connection() as conn:
         with conn.cursor(row_factory=dict_row) as cur:
             cur.execute(
-                "SELECT * FROM leads WHERE user_id = %s AND platform = %s",
+                "SELECT * FROM leads WHERE user_id = %s AND platform = %s "
+                "AND product_interest IS NOT NULL",
                 (user_id, platform),
             )
             row = cur.fetchone()
@@ -156,6 +170,12 @@ def upsert_lead(
     score: Optional[int] = None,
     message_count: Optional[int] = None,
     conversation_messages: Optional[Sequence[object]] = None,
+    company_name: Optional[str] = None,
+    country: Optional[str] = None,
+    product_interest: Optional[str] = None,
+    use_case: Optional[str] = None,
+    callback_requested: Optional[bool] = None,
+    expected_usage: Optional[str] = None,
 ) -> Optional[dict]:
     """Create or update a lead record. Only overwrites fields that are provided.
 
@@ -173,7 +193,9 @@ def upsert_lead(
                 city_or_area, budget_range, financing_method, purchase_timeline,
                 preferred_call_time, site_visit_requested, site_visit_answered,
                 notes, stage, score, message_count, contact_reported_at,
-                final_stage_reported_at, created_at, updated_at
+                final_stage_reported_at, created_at, updated_at, company_name,
+                country, product_interest, use_case, callback_requested,
+                clinic_hospital_name, expected_usage
             )
             VALUES (
                 %(user_id)s, %(platform)s, %(name)s, %(phone)s, %(email)s,
@@ -186,7 +208,10 @@ def upsert_lead(
                     (SELECT message_count FROM user_activity
                      WHERE user_id = %(user_id)s AND platform = %(platform)s),
                     %(message_count)s, 0
-                ), NULL, NULL, %(now)s, %(now)s
+                ), NULL, NULL, %(now)s, %(now)s, %(company_name)s, %(country)s,
+                %(product_interest)s, %(use_case)s,
+                COALESCE(%(callback_requested)s, FALSE),
+                %(clinic_hospital_name)s, %(expected_usage)s
             )
             ON CONFLICT (user_id, platform) DO UPDATE SET
                 name                 = COALESCE(EXCLUDED.name, leads.name),
@@ -201,6 +226,13 @@ def upsert_lead(
                 site_visit_requested = COALESCE(%(site_visit_requested)s, leads.site_visit_requested),
                 site_visit_answered  = leads.site_visit_answered OR EXCLUDED.site_visit_answered,
                 notes                = COALESCE(EXCLUDED.notes, leads.notes),
+                company_name         = COALESCE(EXCLUDED.company_name, leads.company_name),
+                country              = COALESCE(EXCLUDED.country, leads.country),
+                product_interest     = COALESCE(EXCLUDED.product_interest, leads.product_interest),
+                use_case             = COALESCE(EXCLUDED.use_case, leads.use_case),
+                callback_requested   = COALESCE(%(callback_requested)s, leads.callback_requested),
+                clinic_hospital_name = COALESCE(EXCLUDED.clinic_hospital_name, leads.clinic_hospital_name),
+                expected_usage       = COALESCE(EXCLUDED.expected_usage, leads.expected_usage),
                 stage                = COALESCE(EXCLUDED.stage, leads.stage),
                 score                = COALESCE(EXCLUDED.score, leads.score),
                 message_count        = COALESCE(
@@ -218,13 +250,13 @@ def upsert_lead(
                 "purchase_timeline": purchase_timeline, "preferred_call_time": preferred_call_time,
                 "site_visit_requested": site_visit_requested,
                 "site_visit_answered": site_visit_answered, "notes": notes,
+                "company_name": company_name, "country": country,
+                "product_interest": product_interest, "use_case": use_case,
+                "callback_requested": callback_requested,
+                "clinic_hospital_name": company_name,
+                "expected_usage": expected_usage,
                 "stage": stage, "score": score, "message_count": message_count, "now": now,
             },
-        )
-        required_contact_fields = REQUIRED_CONTACT_FIELDS.get(platform, ["name", "phone"])
-        complete_condition = " AND ".join(
-            f"NULLIF(BTRIM({field}), '') IS NOT NULL"
-            for field in required_contact_fields
         )
         notification_claim = conn.execute(
             f"""
@@ -233,13 +265,16 @@ def upsert_lead(
             WHERE user_id = %s
               AND platform = %s
               AND final_stage_reported_at IS NULL
-              AND stage = %s
-              AND site_visit_answered IS TRUE
-              AND NULLIF(BTRIM(preferred_call_time), '') IS NOT NULL
-              AND {complete_condition}
+              AND callback_requested IS TRUE
+              AND product_interest IS NOT NULL
+              AND NULLIF(BTRIM(name), '') IS NOT NULL
+              AND (
+                NULLIF(BTRIM(phone), '') IS NOT NULL
+                OR NULLIF(BTRIM(email), '') IS NOT NULL
+              )
             RETURNING TRUE
             """,
-            (now, user_id, platform, STAGE_QUALIFIED_READY_FOR_CALL),
+            (now, user_id, platform),
         )
         should_notify = notification_claim.fetchone() is not None
         conn.commit()
@@ -265,16 +300,22 @@ def update_lead_summary(
 ) -> Optional[str]:
     """Refresh a complete lead's summary and notify the live dashboard."""
     lead = get_lead(user_id, platform)
-    if not lead or not (lead.get("name") or "").strip() or not (lead.get("phone") or "").strip():
+    if (
+        not lead
+        or not (
+            (lead.get("product_interest") or "").strip()
+            or (lead.get("company_name") or "").strip()
+            or (lead.get("clinic_hospital_name") or "").strip()
+            or (lead.get("expected_usage") or "").strip()
+            or (lead.get("budget_range") or "").strip()
+        )
+    ):
         return None
 
     try:
-        from reporting.leads_report import summarize_conversation
+        from reporting.leads_report import build_compact_lead_summary
 
-        summary = summarize_conversation(conversation_messages)
-        if not summary:
-            return None
-        summary = mask_phone_numbers(summary)
+        summary = build_compact_lead_summary(lead)
         now = datetime.now(timezone.utc)
         pool = _get_pool()
         with pool.connection() as conn:
@@ -283,8 +324,13 @@ def update_lead_summary(
                 UPDATE leads
                 SET summary = %s, updated_at = %s
                 WHERE user_id = %s AND platform = %s
-                  AND NULLIF(BTRIM(name), '') IS NOT NULL
-                  AND NULLIF(BTRIM(phone), '') IS NOT NULL
+                  AND (
+                    NULLIF(BTRIM(product_interest), '') IS NOT NULL
+                    OR NULLIF(BTRIM(company_name), '') IS NOT NULL
+                    OR NULLIF(BTRIM(clinic_hospital_name), '') IS NOT NULL
+                    OR NULLIF(BTRIM(expected_usage), '') IS NOT NULL
+                    OR NULLIF(BTRIM(budget_range), '') IS NOT NULL
+                  )
                 """,
                 (summary, now, user_id, platform),
             )
@@ -338,7 +384,7 @@ def mark_handoff(user_id: str, platform: str, reason: str) -> None:
     with pool.connection() as conn:
         conn.execute(
             "UPDATE leads SET handoff_requested = TRUE, handoff_reason = %s, updated_at = %s "
-            "WHERE user_id = %s AND platform = %s",
+            "WHERE user_id = %s AND platform = %s AND product_interest IS NOT NULL",
             (reason, now, user_id, platform),
         )
         conn.commit()
@@ -347,12 +393,19 @@ def mark_handoff(user_id: str, platform: str, reason: str) -> None:
 
 
 def list_leads(stage: Optional[str] = None) -> list[dict]:
-    """List all leads, optionally filtered by stage. Used by reporting/."""
+    """List NourDoc inquiries, optionally filtered by stage."""
     pool = _get_pool()
     with pool.connection() as conn:
         with conn.cursor(row_factory=dict_row) as cur:
             if stage:
-                cur.execute("SELECT * FROM leads WHERE stage = %s ORDER BY updated_at DESC", (stage,))
+                cur.execute(
+                    "SELECT * FROM leads WHERE product_interest IS NOT NULL "
+                    "AND stage = %s ORDER BY updated_at DESC",
+                    (stage,),
+                )
             else:
-                cur.execute("SELECT * FROM leads ORDER BY updated_at DESC")
+                cur.execute(
+                    "SELECT * FROM leads WHERE product_interest IS NOT NULL "
+                    "ORDER BY updated_at DESC"
+                )
             return [dict(row) for row in cur.fetchall()]

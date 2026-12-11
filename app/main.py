@@ -2,7 +2,7 @@ import logging
 from contextlib import asynccontextmanager
 from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, HTMLResponse
 from fastapi.staticfiles import StaticFiles
 
 # app.settings loads .env and validates OPENAI_API_KEY -- import first.
@@ -36,7 +36,7 @@ async def lifespan(app: FastAPI):
                 close_lead_pool()
 
 
-app = FastAPI(title="Tanveer Associates AI Assistant", version="2.0.0", lifespan=lifespan)
+app = FastAPI(title="NourDoc AI Assistant", version="2.0.0", lifespan=lifespan)
 
 app.add_middleware(
     CORSMiddleware,
@@ -55,7 +55,15 @@ app.include_router(stream_router)
 
 @app.get("/")
 def health_check():
-    return {"status": "ok", "message": "Tanveer Associates AI Assistant is running."}
+    return {"status": "ok", "message": "NourDoc AI Assistant is running."}
+
+
+@app.get("/dashboard", response_class=HTMLResponse)
+def nourdoc_dashboard():
+    """Serve the NourDoc live lead and engagement dashboard."""
+    from pathlib import Path
+    dashboard_path = Path(__file__).resolve().parent.parent / "frontend" / "dashboard.html"
+    return HTMLResponse(content=dashboard_path.read_text(encoding="utf-8"))
 
 
 # ---------- Admin / ops routes ----------

@@ -26,21 +26,33 @@ def fetch_stats(platform: LeadPlatform | None = None) -> dict:
                     (SELECT COUNT(*)
                      FROM leads
                      WHERE NULLIF(TRIM(name), '') IS NOT NULL
-                       AND NULLIF(TRIM(phone), '') IS NOT NULL
+                       AND (
+                         NULLIF(TRIM(phone), '') IS NOT NULL
+                         OR NULLIF(TRIM(email), '') IS NOT NULL
+                       )
+                       AND product_interest IS NOT NULL
                        {lead_platform_filter}) AS total_leads,
                     (SELECT COUNT(*) FROM user_activity
                      {activity_platform_filter}) AS engaged_users,
                     (SELECT COUNT(*)
                      FROM leads
-                     WHERE stage LIKE 'qualified%%'
+                     WHERE stage IN ('engaged', 'qualified', 'qualified_ready_for_call')
                        AND NULLIF(TRIM(name), '') IS NOT NULL
-                       AND NULLIF(TRIM(phone), '') IS NOT NULL
+                       AND (
+                         NULLIF(TRIM(phone), '') IS NOT NULL
+                         OR NULLIF(TRIM(email), '') IS NOT NULL
+                       )
+                       AND product_interest IS NOT NULL
                        {lead_platform_filter}) AS qualified_leads,
                     (SELECT COUNT(*)
                      FROM leads
                      WHERE handoff_requested = TRUE
                        AND NULLIF(TRIM(name), '') IS NOT NULL
-                       AND NULLIF(TRIM(phone), '') IS NOT NULL
+                       AND (
+                         NULLIF(TRIM(phone), '') IS NOT NULL
+                         OR NULLIF(TRIM(email), '') IS NOT NULL
+                       )
+                       AND product_interest IS NOT NULL
                        {lead_platform_filter}) AS handoff_requested,
                     (SELECT COALESCE(SUM(message_count), 0) FROM user_activity
                      {activity_platform_filter}) AS total_messages
@@ -54,8 +66,13 @@ def fetch_leads(limit: int = 20, platform: LeadPlatform | None = None) -> list:
     with pool.connection() as conn:
         with conn.cursor(row_factory=dict_row) as cur:
             filters = [
-                "NULLIF(TRIM(name), '') IS NOT NULL",
-                "NULLIF(TRIM(phone), '') IS NOT NULL",
+                "("
+                "NULLIF(TRIM(product_interest), '') IS NOT NULL "
+                "OR NULLIF(TRIM(company_name), '') IS NOT NULL "
+                "OR NULLIF(TRIM(clinic_hospital_name), '') IS NOT NULL "
+                "OR NULLIF(TRIM(expected_usage), '') IS NOT NULL "
+                "OR NULLIF(TRIM(budget_range), '') IS NOT NULL"
+                ")",
             ]
             params = []
             if platform is not None:
@@ -64,8 +81,9 @@ def fetch_leads(limit: int = 20, platform: LeadPlatform | None = None) -> list:
             params.append(limit)
             cur.execute(
                 f"""
-                SELECT user_id, platform, name, phone,
-                       property_type, city_or_area, budget_range,
+                SELECT user_id, platform, name, phone, email,
+                       company_name, country, product_interest, use_case,
+                       clinic_hospital_name, expected_usage, budget_range,
                        preferred_call_time, stage, score, message_count,
                        handoff_requested, updated_at, summary
                 FROM leads
@@ -96,13 +114,17 @@ def fetch_engagement(platform: LeadPlatform | None = None) -> dict:
             params = (platform.value,) if platform else ()
             cur.execute(f"""
                 SELECT activity.user_id, activity.platform, activity.message_count,
-                       (leads.stage LIKE 'qualified%%') AS is_qualified
+                       (leads.stage IN ('engaged', 'qualified', 'qualified_ready_for_call')) AS is_qualified
                 FROM user_activity AS activity
                 LEFT JOIN leads
                   ON leads.user_id = activity.user_id
                  AND leads.platform = activity.platform
                  AND NULLIF(TRIM(leads.name), '') IS NOT NULL
-                 AND NULLIF(TRIM(leads.phone), '') IS NOT NULL
+                 AND (
+                   NULLIF(TRIM(leads.phone), '') IS NOT NULL
+                   OR NULLIF(TRIM(leads.email), '') IS NOT NULL
+                 )
+                 AND leads.product_interest IS NOT NULL
                 {platform_filter}
                 ORDER BY activity.message_count DESC
             """, params)

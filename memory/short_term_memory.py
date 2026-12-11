@@ -48,11 +48,9 @@ def close_checkpointer() -> None:
 
 
 def build_thread_id(platform: str, user_id: str) -> str:
-    """Build the LangGraph thread_id that scopes memory to one user on one channel.
+    """Build a versioned NourDoc thread id scoped to one user and channel.
 
-    Using "platform:user_id" means the same person messaging on WhatsApp and
-    on Messenger is treated as two separate conversations (their identifiers
-    are different anyway), while every message from the same WhatsApp number
-    always resumes the same thread.
+    The versioned namespace keeps conversations from the previous real-estate
+    assistant from being reused as NourDoc conversation history.
     """
-    return f"{platform}:{user_id}"
+    return f"nourdoc:v1:{platform}:{user_id}"

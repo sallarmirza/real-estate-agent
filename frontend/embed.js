@@ -10,7 +10,7 @@
 
     const frame = document.createElement("iframe");
     frame.id = "leadhive-widget-frame";
-    frame.title = "Tanveer Associates chat assistant";
+    frame.title = "NourDoc chat assistant";
     frame.src = new URL("./", script.src).href;
     frame.setAttribute("scrolling", "no");
     frame.style.cssText = [

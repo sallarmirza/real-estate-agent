@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Tanveer Associates — AI Assistant</title>
+<title>NourDoc — AI Assistant</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Playfair+Display:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
@@ -123,6 +123,12 @@
     object-fit:cover;
     display:block;
   }
+  .gf-launcher-mark{
+    color:#fff;
+    font-size:26px;
+    font-weight:700;
+    line-height:1;
+  }
   .gf-launcher .gf-close-icon{
     width:22px;
     height:22px;
@@ -130,7 +136,8 @@
     display:none;
   }
   .gf-launcher.is-open .gf-close-icon{display:block;}
-  .gf-launcher.is-open img{display:none;}
+  .gf-launcher.is-open img,
+  .gf-launcher.is-open .gf-launcher-mark{display:none;}
   .gf-launcher .gf-badge{
     position:absolute;
     top:-2px;
@@ -244,6 +251,17 @@
     border-radius:50%;
     object-fit:cover;
     display:block;
+  }
+  .gf-avatar span{
+    width:100%;
+    height:100%;
+    display:flex;
+    align-items:center;
+    justify-content:center;
+    border-radius:50%;
+    color:#148e3d;
+    font-size:24px;
+    font-weight:700;
   }
   .gf-header-text{flex:1; min-width:0; padding-top:1px;}
   .gf-header-text h2{
@@ -517,17 +535,17 @@
 ============================================================= -->
 <div id="gf-widget">
 
-  <div class="gf-panel" id="gfPanel" role="dialog" aria-label="Tanveer Associates chat assistant">
+  <div class="gf-panel" id="gfPanel" role="dialog" aria-label="NourDoc chat assistant">
 
     <!-- header -->
     <div class="gf-header">
       <div class="gf-avatar">
-        <img src="Tanveer Associates logo.png" alt="Tanveer Associates logo">
+        <span aria-hidden="true">N</span>
       </div>
       <div class="gf-header-text">
-        <h2>Tanveer Associates</h2>
-        <p class="gf-tag">Real Estate Developers · Islamabad</p>
-        <div class="gf-status"><span class="dot"></span> We typically reply in a few minutes</div>
+        <h2>NourDoc</h2>
+        <p class="gf-tag">Ambient Clinical Intelligence</p>
+        <div class="gf-status"><span class="dot"></span> Product and workflow support</div>
       </div>
       <button class="gf-header-close" id="gfHeaderClose" aria-label="Close chat">
         <svg viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
@@ -537,16 +555,16 @@
     <!-- messages -->
     <div class="gf-body" id="gfBody">
       <div class="gf-msg-row bot">
-        <div class="gf-bubble">👋 Hi, I'm Tanveer Associates' AI assistant.<br>How can I help you with properties today?</div>
+        <div class="gf-bubble">👋 Hi, I'm NourDoc's AI assistant.<br>How can I help with your clinical workflow?</div>
         <div class="gf-timestamp" id="gfWelcomeTime"></div>
       </div>
 
       <div class="gf-quick-grid" id="gfQuickGrid">
-        <button class="gf-quick-btn" data-msg="What projects does Tanveer Associates offer?"><span class="emoji">🏗️</span> Our Projects</button>
-        <button class="gf-quick-btn" data-msg="What are the available plots and properties?"><span class="emoji">🏠</span> Properties & Plots</button>
-        <button class="gf-quick-btn" data-msg="Tell me about payment plans and pricing"><span class="emoji">💰</span> Payment Plans</button>
-        <button class="gf-quick-btn" data-msg="I want to schedule a site visit"><span class="emoji">📍</span> Site Visit</button>
-        <button class="gf-quick-btn gf-quick-full" data-msg="I'd like to speak with a specialist"><span class="emoji">💬</span> Talk to a Specialist</button>
+        <button class="gf-quick-btn" data-msg="What does NourDoc do?"><span class="emoji">🩺</span> Product overview</button>
+        <button class="gf-quick-btn" data-msg="Which subscription prices are confirmed and which are pending approval?"><span class="emoji">💳</span> Plans & pricing</button>
+        <button class="gf-quick-btn" data-msg="What does NourDoc say about security and privacy?"><span class="emoji">🔒</span> Security & privacy</button>
+        <button class="gf-quick-btn" data-msg="Can NourDoc integrate with our EHR?"><span class="emoji">🔗</span> Integrations</button>
+        <button class="gf-quick-btn gf-quick-full" data-msg="I'd like to book a NourDoc demo"><span class="emoji">💬</span> Book a demo</button>
       </div>
     </div>
 
@@ -558,23 +576,17 @@
           <svg viewBox="0 0 24 24" fill="#fff"><path d="M2 21l21-9L2 3v7l15 2-15 2z"/></svg>
         </button>
       </div>
-      <p class="gf-powered">Powered by <b>Tanveer Associates</b></p>
+      <p class="gf-powered">Powered by <b>NourDoc</b></p>
     </div>
   </div>
 
   <!-- launcher -->
-  <button class="gf-launcher" id="gfLauncher" aria-label="Open chat with Tanveer Associates">
+  <button class="gf-launcher" id="gfLauncher" aria-label="Open chat with NourDoc">
     <span class="gf-ring"></span>
     <span class="gf-badge"></span>
-    <img src="Tanveer Associates logo.png" alt="">
+    <span class="gf-launcher-mark" aria-hidden="true">N</span>
     <svg class="gf-close-icon" viewBox="0 0 24 24" fill="none" stroke-width="2.4" stroke-linecap="round"><path d="M6 6l12 12M18 6L6 18"/></svg>
   </button>
-  <a class="gf-whatsapp-btn" href="https://wa.me/923303681690?text=Hello%20Tanveer%20Associates" target="_blank" rel="noopener noreferrer" aria-label="Chat on WhatsApp with Tanveer Associates">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12.04 2.5C6.58 2.5 2.18 6.88 2.18 12.32c0 1.94.53 3.82 1.53 5.47L2 22l4.35-1.14a10.09 10.09 0 0 0 5.69 1.63h.01c5.46 0 9.86-4.38 9.86-9.82 0-2.63-1.08-5.1-2.97-6.95A9.86 9.86 0 0 0 12.04 2.5Zm0 17.96c-1.54 0-3.04-.42-4.35-1.2l-.31-.19-2.58.68.69-2.51-.2-.33a8.55 8.55 0 0 1-1.3-4.6c0-4.73 3.84-8.57 8.57-8.57 2.29 0 4.44.89 6.06 2.52a8.49 8.49 0 0 1 2.52 6.05c0 4.73-3.84 8.57-8.57 8.57Zm4.73-6.4c-.26-.13-1.53-.75-1.77-.84-.24-.09-.42-.13-.59.13-.18.26-.68.84-.84 1.02-.15.18-.31.2-.57.06-.26-.13-1.1-.4-2.1-1.29-.77-.69-1.3-1.54-1.45-1.8-.15-.26-.02-.4.11-.53.11-.11.26-.29.39-.44.13-.14.17-.25.26-.41.08-.16.04-.31-.02-.44-.06-.13-.58-1.4-.8-1.92-.2-.5-.42-.43-.58-.43h-.5c-.17 0-.45.06-.68.31-.24.25-.9.88-.9 2.16 0 1.29.93 2.5 1.06 2.67.13.17 1.83 2.8 4.44 3.92.62.27 1.1.43 1.47.55.62.2 1.18.17 1.63.1.5-.07 1.53-.63 1.74-1.24.22-.61.22-1.13.15-1.24-.08-.11-.24-.18-.5-.31Z"/></svg>
-  </a>
-  <a class="gf-messenger-btn" href="https://m.me/111165190800045" target="_blank" rel="noopener noreferrer" aria-label="Chat on Messenger">
-    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 2.75C6.62 2.75 2.25 6.73 2.25 11.8c0 2.73 1.18 5.18 3.06 6.83v2.77l2.79-1.53c.73.2 1.49.3 2.28.3 5.38 0 9.75-3.98 9.75-9.05 0-5.07-4.37-9.05-9.75-9.05Zm1.01 12.02L10.6 11.3l-4.06 2.24 4.44-4.72 2.41 2.41 4.06-2.24-4.44 4.72Z"/></svg>
-  </a>
 </div>
 
 <script>

@@ -23,7 +23,27 @@ class WidgetEmbedTests(unittest.TestCase):
         self.assertEqual(loader_response.status_code, 200)
         self.assertIn("leadhive-widget-frame", loader_response.text)
         self.assertEqual(widget_response.status_code, 200)
-        self.assertIn("Tanveer Associates", widget_response.text)
+        self.assertIn("NourDoc", widget_response.text)
+        self.assertNotIn("Tanveer Associates", widget_response.text)
+
+    def test_nourdoc_live_dashboard_page_is_served(self):
+        frontend = Path(__file__).resolve().parents[1] / "frontend"
+        app = FastAPI()
+
+        @app.get("/dashboard")
+        def dashboard():
+            return (frontend / "dashboard.html").read_text(encoding="utf-8")
+
+        with TestClient(app) as client:
+            response = client.get("/dashboard")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("NourDoc Live Lead Dashboard", response.text)
+        self.assertIn("/estate/dashboard/stream", response.text)
+        self.assertIn("Live Inquiries", response.text)
+        self.assertIn("<th>Summary</th>", response.text)
+        self.assertIn("<th>Phone</th>", response.text)
+        self.assertIn("<th>Email</th>", response.text)
 
 
 if __name__ == "__main__":

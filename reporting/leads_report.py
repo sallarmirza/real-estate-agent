@@ -16,7 +16,7 @@ def _apply_bold(text: str) -> str:
 from .email_module import send_email as dispatch
 
 
-REPORT_RECIPIENTS = ["salar@m3hive.com"]
+REPORT_RECIPIENTS = ["hello@nour-doc.com"]
 PAKISTAN_TZ = ZoneInfo("Asia/Karachi")
 
 
@@ -25,8 +25,12 @@ LEAD_FIELDS = [
     ("Name", "name"),
     ("Phone", "phone"),
     ("Email", "email"),
-    ("Property Type", "property_type"),
-    ("City/Area", "city_or_area"),
+    ("Company", "company_name"),
+    ("Clinic/Hospital", "clinic_hospital_name"),
+    ("Country", "country"),
+    ("Product Interest", "product_interest"),
+    ("Use Case", "use_case"),
+    ("Expected Usage", "expected_usage"),
     ("Budget", "budget_range"),
     ("Preferred Call Time", "preferred_call_time"),
 ]
@@ -84,6 +88,37 @@ def _message_text(message: object) -> str:
     return ""
 
 
+def build_compact_lead_summary(lead: dict) -> str:
+    """Build a one-line, field-grounded dashboard summary."""
+    parts = []
+
+    clinic = lead.get("clinic_hospital_name") or lead.get("company_name")
+    if isinstance(clinic, str) and clinic.strip():
+        parts.append(clinic.strip())
+
+    country = lead.get("country")
+    if isinstance(country, str) and country.strip():
+        parts.append(country.strip())
+
+    interest = lead.get("product_interest")
+    if isinstance(interest, str) and interest.strip():
+        parts.append(interest.strip())
+
+    usage = lead.get("expected_usage")
+    if isinstance(usage, str) and usage.strip():
+        parts.append(usage.strip())
+
+    budget = lead.get("budget_range")
+    if isinstance(budget, str) and budget.strip():
+        parts.append(f"Budget {budget.strip()}")
+
+    call_time = lead.get("preferred_call_time")
+    if isinstance(call_time, str) and call_time.strip():
+        parts.append(f"Call: {call_time.strip()}")
+
+    return " • ".join(parts) if parts else "NourDoc inquiry"
+
+
 def summarize_conversation(messages: Optional[Sequence[object]]) -> str:
     """Create a concise summary from the conversation history available so far."""
     transcript = []
@@ -105,9 +140,9 @@ def summarize_conversation(messages: Optional[Sequence[object]]) -> str:
             model=os.getenv("OPENAI_MODEL", "gpt-4o-mini"),
             temperature=0,
         ).invoke(
-            "Summarize the current state of this real-estate lead in up to four "
-            "concise bullet points. Cover the customer's property interests, "
-            "requirements or constraints, decisions, and outstanding follow-up. "
+            "Summarize this NourDoc support or sales inquiry in up to four "
+            "concise bullet points. Cover the user's product interests, "
+            "requirements, decisions, and outstanding follow-up. "
             "Include newly provided details. If the customer corrects or changes "
             "a detail, use the latest statement and omit the superseded one. "
             "Use only facts stated in the conversation; do not infer missing details.\n\n"
@@ -131,11 +166,11 @@ def format_lead_text(lead: dict, conversation_summary: str = "") -> str:
     )
 
     lines = [
-        "M3HIVE REAL ESTATE AI AGENT",
-        "NEW LEAD NOTIFICATION",
+        "NOURDOC AI ASSISTANT",
+        "NEW INQUIRY NOTIFICATION",
         "=" * 48,
         "",
-        "A new potential customer has reached your lead notification stage.",
+        "A user requested NourDoc follow-up.",
         "",
         "LEAD DETAILS",
         "-" * 48,
@@ -155,7 +190,7 @@ def format_lead_text(lead: dict, conversation_summary: str = "") -> str:
         "",
         "-" * 48,
         f"Reported at: {reported_at}",
-        "Automated notification by M3Hive Real Estate AI Agent.",
+        "Automated notification by the NourDoc AI assistant.",
     ])
 
     return "\n".join(lines)
@@ -218,7 +253,7 @@ def format_lead_html(lead: dict, conversation_summary: str = "") -> str:
 <head>
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>LeadHive Real Estate AI - New Lead</title>
+    <title>NourDoc AI - New Inquiry</title>
 </head>
 <body style="
     margin: 0;
@@ -263,7 +298,7 @@ def format_lead_html(lead: dict, conversation_summary: str = "") -> str:
                                 color: #cbddec;
                                 font-weight: bold;
                             ">
-                                LEADHIVE
+                                NOURDOC
                             </p>
 
                             <h1 style="
@@ -272,7 +307,7 @@ def format_lead_html(lead: dict, conversation_summary: str = "") -> str:
                                 line-height: 1.3;
                                 color: #ffffff;
                             ">
-                                Real Estate AI Agent
+                                NourDoc AI Assistant
                             </h1>
 
                             <p style="
@@ -318,7 +353,7 @@ def format_lead_html(lead: dict, conversation_summary: str = "") -> str:
                                             font-weight: bold;
                                             white-space: nowrap;
                                         ">
-                                            NEW LEAD
+                                            NEW INQUIRY
                                         </span>
                                     </td>
                                 </tr>
@@ -330,8 +365,7 @@ def format_lead_html(lead: dict, conversation_summary: str = "") -> str:
                                 font-size: 14px;
                                 line-height: 1.7;
                             ">
-                                A new potential customer has reached your
-                                lead notification stage. Review the
+                                A user requested NourDoc follow-up. Review the
                                 information below for follow-up.
                             </p>
                         </td>
@@ -481,8 +515,8 @@ def format_lead_html(lead: dict, conversation_summary: str = "") -> str:
                                 font-size: 12px;
                                 line-height: 1.6;
                             ">
-                                This is an automated notification from
-                                M3Hive Real Estate AI Agent.
+                                This is an automated notification from the
+                                NourDoc AI assistant.
                             </p>
                         </td>
                     </tr>

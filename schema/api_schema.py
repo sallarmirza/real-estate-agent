@@ -31,13 +31,15 @@ class LeadOut(BaseModel):
     name: Optional[str] = None
     phone: Optional[str] = None
     email: Optional[str] = None
-    property_type: Optional[str] = None
-    city_or_area: Optional[str] = None
+    company_name: Optional[str] = None
+    clinic_hospital_name: Optional[str] = None
+    country: Optional[str] = None
+    product_interest: Optional[str] = None
+    use_case: Optional[str] = None
+    expected_usage: Optional[str] = None
     budget_range: Optional[str] = None
-    financing_method: Optional[str] = None
-    purchase_timeline: Optional[str] = None
     preferred_call_time: Optional[str] = None
-    site_visit_requested: bool = False
+    callback_requested: bool = False
     stage: str
     score: int
     message_count: int
@@ -51,8 +53,13 @@ class DashboardLeadOut(BaseModel):
     platform: LeadPlatform
     name: Optional[str] = None
     phone: Optional[str] = None
-    property_type: Optional[str] = None
-    city_or_area: Optional[str] = None
+    email: Optional[str] = None
+    company_name: Optional[str] = None
+    clinic_hospital_name: Optional[str] = None
+    country: Optional[str] = None
+    product_interest: Optional[str] = None
+    use_case: Optional[str] = None
+    expected_usage: Optional[str] = None
     budget_range: Optional[str] = None
     preferred_call_time: Optional[str] = None
     stage: str
